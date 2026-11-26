@@ -99,14 +99,24 @@ def fill_slippage_pct(real: list) -> list:
 
 
 def split_taken(paper: list, real: list):
-    """(taken, skipped) resolved paper trades. A paper trade was taken when a
-    real trade was logged from its alert - same symbol, same alert entry."""
+    """(taken, skipped) resolved paper trades. A paper trade was taken when
+    the 'I took it' button marked it, or a real trade was logged from its
+    alert (same symbol, same alert entry). Everything else counts as
+    skipped - whether the Skipped button was tapped or the alert was simply
+    left unanswered; answered_skips() tells those two apart."""
     taken_keys = {(t["symbol"], t.get("alert_entry")) for t in real
                   if t.get("alert_entry") is not None}
     taken, skipped = [], []
     for t in _resolved(paper):
-        (taken if (t["symbol"], t["entry"]) in taken_keys else skipped).append(t)
+        was_taken = (t.get("decision") == "taken"
+                     or (t["symbol"], t["entry"]) in taken_keys)
+        (taken if was_taken else skipped).append(t)
     return taken, skipped
+
+
+def answered_skips(skipped: list) -> int:
+    """How many of the skipped alerts were actively skipped with the button."""
+    return sum(1 for t in skipped if t.get("decision") == "skipped")
 
 
 def _r(trades):
@@ -151,8 +161,10 @@ def weekly_scorecard(paper: list, real: list, drawdown_usd: float,
     if taken or skipped:
         def avg(ts):
             return f"{_r(ts) / len(ts):+.2f}R avg" if ts else "none"
+        tapped = answered_skips(skipped)
         lines.append(f"\nAlerts you took: {len(taken)} ({avg(taken)}). "
-                     f"Skipped: {len(skipped)} ({avg(skipped)}).")
+                     f"Skipped: {len(skipped)} ({avg(skipped)}; {tapped} tapped "
+                     f"Skipped, {len(skipped) - tapped} no answer).")
         if len(taken) >= 10 and len(skipped) >= 10:
             better = _r(taken) / len(taken) > _r(skipped) / len(skipped)
             lines.append("Your picking is " + ("helping." if better else

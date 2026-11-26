@@ -6,12 +6,16 @@ monitor.env; every other sender is ignored.
     /status                     monitor health, open trades, records, drawdown
     /took SYM [ENTRY]           log the alerted setup on SYM as a real trade
     /took SYM long|short ENTRY STOP [reversal|continuation]   log any trade
+    /fill SYM PRICE             correct an open trade's entry to the real fill
     /closed SYM PRICE           log your exit; use the average if you scaled out
     /scorecard                  the weekly scorecard, on demand
     /dashboard                  charts of both records, sent as an HTML file
     /pause [HOURS]              hold back setup alerts (default 24h)
     /resume                     turn setup alerts back on
     /help
+
+Setup alerts carry [✅ I took it] [❌ Skipped] buttons and stop/target exits
+a [📝 Log exit] button (handle_button): one tap does what the commands do.
 
 Why it exists: the paper journal records every setup the system fires, but
 nothing recorded the trades actually taken - so nobody could see whether
@@ -39,6 +43,7 @@ HELP = (
     "/took ETH - log the alerted ETH setup as a real trade\n"
     "/took ETH 2531.5 - same, at your actual fill price\n"
     "/took ETH short 2531.5 2576.4 - log a trade with no alert\n"
+    "/fill ETH 2531.5 - correct an open trade's entry to your real fill\n"
     "/closed ETH 2463 - log your exit (average price if you scaled out)\n"
     "/scorecard - the weekly scorecard, now\n"
     "/dashboard - charts of both records, as a file\n"
@@ -49,6 +54,7 @@ HELP = (
 
 COMMANDS = [("status", "Monitor health, open trades, records"),
             ("took", "Log a trade you took: /took ETH [fill price]"),
+            ("fill", "Correct an open trade's entry: /fill ETH 2531.5"),
             ("closed", "Log your exit: /closed ETH 2463"),
             ("scorecard", "Live record vs backtests, fills, skipped alerts"),
             ("dashboard", "Charts of both records, as a file"),
@@ -182,6 +188,12 @@ def cmd_took(args: list, now: datetime) -> str:
     else:
         return HELP
 
+    return _log_trade(sym, direction, entry, stop, mode, alert_entry, risk_pct, source, now)
+
+
+def _log_trade(sym, direction, entry, stop, mode, alert_entry, risk_pct, source, now):
+    """Record a real trade and start managing it. Shared by /took and the
+    'I took it' button. Returns the reply; refusals start with a non-'Logged' word."""
     if (direction == "long" and stop >= entry) or (direction == "short" and stop <= entry):
         return (f"Entry {entry} is on the wrong side of the stop {stop} for a "
                 f"{direction} - price has already passed the stop. Not logged.")
@@ -243,6 +255,99 @@ def cmd_closed(args: list, now: datetime) -> str:
             f"{r:+.2f}R ({money} before fees).\n{real_summary(real)}")
 
 
+def cmd_fill(args: list, now: datetime) -> str:
+    """Correct the entry of an open real trade to the actual fill, e.g. after
+    tapping 'I took it' (which logs the alert's price)."""
+    if len(args) != 2:
+        return "Usage: /fill BTC 59310  (your actual entry price)"
+    sym, fill = symbol_of(args[0]), price_of(args[1])
+    real = mon.load_real()
+    opens = [t for t in real if t["symbol"] == sym and t.get("status") == "open"]
+    if not opens:
+        return f"No open {sym} trade logged to correct."
+    t = max(opens, key=lambda x: x["opened"])
+    if (t["direction"] == "long" and t["stop"] >= fill) or \
+            (t["direction"] == "short" and t["stop"] <= fill):
+        return f"A fill of {fill} is past the stop {t['stop']} - not changed."
+    old = t["entry"]
+    t["entry"] = fill
+    positions = mon.load_positions()
+    for p in positions:
+        if p["symbol"] == sym and not p.get("closed"):
+            p["entry"] = fill
+    mon.save_real(real)
+    mon.save_positions(positions)
+    return (f"Entry corrected: {sym} {old} -> {fill}.\n"
+            f"{_levels(t['direction'], fill, t['stop'])}")
+
+
+def _paper_by_ref(sym: str, ts: str, paper: list):
+    for t in paper:
+        try:
+            if (t.get("symbol") == sym
+                    and str(int(datetime.fromisoformat(t["opened"]).timestamp())) == ts):
+                return t
+        except (KeyError, ValueError):
+            continue
+    return None
+
+
+def handle_button(data: str, now: datetime = None) -> tuple:
+    """Answer one tap on an alert's inline button. Returns (reply, label):
+    the reply is sent as a message, the label replaces the buttons so a
+    second tap cannot log the same thing twice. Never raises.
+
+        t|SYM|ts   I took it   -> log the real trade at the alert's entry
+        s|SYM|ts   Skipped     -> mark the paper trade skipped
+        x|SYM|px   Log exit    -> /closed SYM px
+    """
+    now = now or datetime.now(timezone.utc)
+    if data == "ping":
+        # A harmless button for checking taps reach the bot. Touches nothing.
+        return "Buttons work - taps reach the bot.", "✅ Buttons work"
+    parts = (data or "").split("|")
+    if len(parts) != 3 or parts[0] not in ("t", "s", "x"):
+        return "That button has expired.", None
+    kind, sym, arg = parts
+    try:
+        with mon.state_lock():
+            if kind == "x":
+                reply = cmd_closed([sym, arg], now)
+                return reply, ("📝 Exit logged" if reply.startswith("Closed:") else None)
+
+            paper = mon.load_paper()
+            alert = _paper_by_ref(sym, arg, paper)
+            if alert is None:
+                return "That alert is no longer in the journal.", None
+            if alert.get("decision"):
+                return f"Already recorded as {alert['decision']}.", None
+
+            if kind == "s":
+                alert["decision"] = "skipped"
+                mon.save_paper(paper)
+                return (f"Marked {sym} skipped. The paper record still tracks it, "
+                        f"so the scorecard can compare taken vs skipped."), "❌ Skipped"
+
+            if alert.get("status") != "open":
+                return (f"That {sym} alert already closed ({alert.get('status')}). "
+                        f"If you did take it, log it by hand: /took {sym.replace('USDT', '')} "
+                        f"{alert['direction']} ENTRY {alert['stop']}  then /closed."), None
+            reply = _log_trade(sym, alert["direction"], alert["entry"], alert["stop"],
+                               alert.get("mode", "reversal"), alert["entry"],
+                               alert.get("risk_pct_used", mon.RISK_PCT), "alert", now)
+            if not reply.startswith("Logged:"):
+                return reply, None
+            alert["decision"] = "taken"
+            mon.save_paper(paper)
+            return (reply + f"\nFilled at a different price? /fill {sym.replace('USDT', '')} "
+                    "<your price>"), "✅ Took it"
+    except TimeoutError:
+        return "The hourly check is busy - tap again in a minute.", None
+    except Exception as e:
+        mon.log(f"(bot: button {kind} failed: {e!r})")
+        return "Something went wrong with that button. Use /took or /closed instead.", None
+
+
 def cmd_pause(args: list, now: datetime) -> str:
     try:
         hours = float(args[0]) if args else 24.0
@@ -283,6 +388,8 @@ def handle(text: str, now: datetime = None) -> str:
                 return cmd_took(args, now)
             if cmd == "closed":
                 return cmd_closed(args, now)
+            if cmd == "fill":
+                return cmd_fill(args, now)
             if cmd == "scorecard":
                 paper = mon.load_paper()
                 return scorecard.weekly_scorecard(paper, mon.load_real(),
@@ -324,6 +431,40 @@ def _save_offset(offset: int) -> None:
     BOT_STATE_PATH.write_text(json.dumps({"offset": offset}))
 
 
+def _on_button(token: str, chat_id: str, cq: dict) -> None:
+    """A tap on an inline button. Only taps on messages in our own chat, by
+    our own user, count; anything else is acknowledged and ignored."""
+    msg = cq.get("message") or {}
+    chat = str((msg.get("chat") or {}).get("id"))
+    if chat != str(chat_id) or str((cq.get("from") or {}).get("id")) != str(chat_id):
+        try:
+            _api(token, "answerCallbackQuery", timeout=15,
+                 json={"callback_query_id": cq.get("id")})
+        except Exception:
+            pass
+        print(f"ignored button from chat {chat}", flush=True)
+        return
+    if cq.get("data") == "done":
+        reply, label = "Already recorded.", None
+    else:
+        reply, label = handle_button(cq.get("data", ""))
+    try:
+        _api(token, "answerCallbackQuery", timeout=15,
+             json={"callback_query_id": cq["id"], "text": reply.splitlines()[0][:190]})
+        if label:
+            # Swap the buttons for one done-marker, so a second tap cannot
+            # log the same trade twice.
+            _api(token, "editMessageReplyMarkup", timeout=15,
+                 json={"chat_id": chat_id, "message_id": msg.get("message_id"),
+                       "reply_markup": {"inline_keyboard": [[{"text": label,
+                                                              "callback_data": "done"}]]}})
+    except Exception as e:
+        print(f"button ack failed: {type(e).__name__}", flush=True)
+    print(f"button {cq.get('data', '')[:24]} -> {reply.splitlines()[0]}", flush=True)
+    if cq.get("data") != "done":
+        mon.send_telegram(reply)
+
+
 def run() -> int:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
@@ -342,7 +483,7 @@ def run() -> int:
         try:
             resp = _api(token, "getUpdates", timeout=65,
                         json={"offset": offset, "timeout": 50,
-                              "allowed_updates": ["message"]})
+                              "allowed_updates": ["message", "callback_query"]})
             updates = resp.json().get("result", []) if resp.status_code == 200 else []
             if resp.status_code != 200:
                 print(f"getUpdates HTTP {resp.status_code}", flush=True)
@@ -357,6 +498,9 @@ def run() -> int:
             # on restart and log the same trade twice. At most once.
             offset = upd["update_id"] + 1
             _save_offset(offset)
+            if "callback_query" in upd:
+                _on_button(token, chat_id, upd["callback_query"])
+                continue
             msg = upd.get("message") or {}
             if str((msg.get("chat") or {}).get("id")) != str(chat_id):
                 print(f"ignored message from chat {(msg.get('chat') or {}).get('id')}", flush=True)

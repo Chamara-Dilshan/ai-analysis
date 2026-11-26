@@ -74,7 +74,7 @@ def test_scorecard_message_end_to_end():
     assert "1 closed this week (+2.0R). All time 2 trades, +0.9R" in msg
     assert "Verdict: on track" in msg
     assert "Fills vs alerts: 0.24% worse" in msg          # short filled lower
-    assert "Alerts you took: 1 (+1.97R avg). Skipped: 1 (-1.10R avg)." in msg
+    assert "Alerts you took: 1 (+1.97R avg). Skipped: 1 (-1.10R avg; 0 tapped Skipped, 1 no answer)." in msg
 
 
 # --------------------------------------------------------------------------- #

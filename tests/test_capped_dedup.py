@@ -60,6 +60,7 @@ def _run(monkeypatch, tmp_path, *, state, paper, mode="reversal", now=NOW,
          send_ok=True, positions=None, setup_ready=True):
     """Run one main() tick and report what it sent and what state it kept."""
     sent = []
+    buttons_sent = []
 
     for name, fname in (("STATE_PATH", "monitor_state.json"),
                         ("POSITIONS_PATH", "positions.json"),
@@ -105,7 +106,7 @@ def _run(monkeypatch, tmp_path, *, state, paper, mode="reversal", now=NOW,
     monkeypatch.setattr(m, "format_setup_alert", lambda *a, **k: "SETUP READY — ETHUSDT SHORT")
     monkeypatch.setattr(m, "format_continuation_alert", lambda *a, **k: "CONTINUATION — ETHUSDT SHORT")
     monkeypatch.setattr(m, "send_telegram",
-                        lambda msg: sent.append(msg) or bool(send_ok))
+                        lambda msg, buttons=None: (sent.append(msg), buttons_sent.append(buttons))[0] or bool(send_ok))
     monkeypatch.setattr(m, "show_toast", lambda *a, **k: None)
     monkeypatch.setattr(m, "ping_healthcheck", lambda ok=True: None)
 
@@ -119,6 +120,7 @@ def _run(monkeypatch, tmp_path, *, state, paper, mode="reversal", now=NOW,
     asyncio.run(m.main())
     return {
         "sent": sent,
+        "buttons": buttons_sent,
         "state": json.loads((tmp_path / "monitor_state.json").read_text()),
         "paper": json.loads((tmp_path / "paper_trades.json").read_text()),
         "positions": json.loads((tmp_path / "positions.json").read_text()),

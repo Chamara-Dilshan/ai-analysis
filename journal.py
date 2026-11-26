@@ -294,6 +294,7 @@ def manage_position(pos: dict, r: dict, now_utc: datetime):
     hit_stop = adverse <= eff_stop if long else adverse >= eff_stop
     if hit_stop and not pos.get("closed"):
         pos["closed"] = True
+        pos["exit_price"] = eff_stop    # offered as the one-tap "log exit" price
         r_at_stop = ((eff_stop - entry) if long else (entry - eff_stop)) / risk_dist
         if r_at_stop <= -0.999:
             outcome = (f"Planned loss was ${round(CAPITAL * RISK_PCT / 100, 2)} "
@@ -332,6 +333,7 @@ def manage_position(pos: dict, r: dict, now_utc: datetime):
         target = round(entry + 2 * risk_dist, 2) if long else round(entry - 2 * risk_dist, 2)
         if mode == "reversal":
             pos["closed"] = True
+            pos["exit_price"] = target
             msgs.append(
                 f"1:2 TARGET REACHED — {pos['symbol']} {pos['direction'].upper()}\n"
                 f"Price hit {target} this bar (now ${price}, {round(r_mult, 2)}R).\n"

@@ -223,6 +223,7 @@ LINE_ICONS = (                      # body lines, by how they start
     ("Take-profit ", "🎯"),
     ("Risk if stopped", "💵"),
     ("Took it?", "👉"),
+    ("Different fill?", "👉"),
     ("Still waiting on", "⏳"),
     ("Manage:", "🧭"),
     ("Warnings:", "⚠️"),

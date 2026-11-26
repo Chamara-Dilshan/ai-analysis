@@ -234,7 +234,7 @@ def log(text: str) -> None:
             pass
 
 
-def send_telegram(message: str) -> bool:
+def send_telegram(message: str, buttons: list = None) -> bool:
     """Best-effort Telegram push, for runs where nobody is looking at this
     machine. Credentials come from the environment only — never hard-code a
     token here. Same contract as show_toast: a notification failure must
@@ -250,11 +250,16 @@ def send_telegram(message: str) -> bool:
     if not token or not chat_id:
         return False
     message = decorate(message)      # icons are added here and nowhere else
+    payload = {"chat_id": chat_id, "text": message, "disable_web_page_preview": True}
+    if buttons:
+        # Rows of (label, callback_data). bot.py answers the taps.
+        payload["reply_markup"] = {"inline_keyboard": [
+            [{"text": label, "callback_data": data} for label, data in row]
+            for row in buttons]}
     try:
         resp = httpx.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": message,
-                  "disable_web_page_preview": True},
+            json=payload,
             timeout=15,
         )
         if resp.status_code != 200:
@@ -268,6 +273,24 @@ def send_telegram(message: str) -> bool:
         detail = str(e).replace(token, "<token>")
         log(f"(telegram failed: {type(e).__name__}: {detail})")
     return False
+
+
+def alert_ref(trade: dict) -> str:
+    """Compact id of a paper trade for a button's callback_data (64-byte
+    limit): symbol and the epoch second it was opened."""
+    return f"{trade['symbol']}|{int(datetime.fromisoformat(trade['opened']).timestamp())}"
+
+
+def decision_buttons(trade: dict) -> list:
+    """One tap to say whether this alert was traded. 'Took it' logs the real
+    trade at the alert price and starts managing it; 'Skipped' is recorded on
+    the paper trade, so the scorecard can tell picking from luck."""
+    ref = alert_ref(trade)
+    return [[("✅ I took it", f"t|{ref}"), ("❌ Skipped", f"s|{ref}")]]
+
+
+def exit_button(symbol: str, price: float) -> list:
+    return [[(f"📝 Log exit at {price}", f"x|{symbol}|{price}")]]
 
 
 def send_document(filename: str, content: bytes, caption: str = "") -> bool:
@@ -506,6 +529,7 @@ async def main() -> None:
     lines = [f"=== {now.isoformat()} ==="]
     alert_lines = []      # everything notable, for the log
     telegram_msgs = []    # only what is worth interrupting him for
+    telegram_buttons = {}  # message text -> inline buttons to send with it
     summary = []          # one line per symbol, for the daily heartbeat
     failures = 0
     # (dict, key, previous_value) for every flag written on the strength of a
@@ -616,6 +640,9 @@ async def main() -> None:
                 for msg in msgs:
                     telegram_msgs.append(msg)
                     alert_lines.append(f"[POSITION] {msg.splitlines()[0]}")
+                    if (pos.get("closed") and pos.get("exit_price") is not None
+                            and msg.startswith(("STOP HIT", "1:2 TARGET REACHED"))):
+                        telegram_buttons[msg] = exit_button(symbol, pos["exit_price"])
 
         if symbol in REVERSAL_SYMBOLS:
             setup = evaluate_setup(r, now, news_blocked=news_blocked)
@@ -650,8 +677,10 @@ async def main() -> None:
                                        f"({used} open, cap {MAX_OPEN_POSITIONS})")
                 else:
                     trade = record_paper_trade(symbol, setup, now)
-                    telegram_msgs.append(format_setup_alert(symbol, r, setup, now)
-                                         + f"\nTook it? Reply /took {symbol}")
+                    msg = (format_setup_alert(symbol, r, setup, now)
+                           + f"\nDifferent fill? /took {symbol} <your price>")
+                    telegram_msgs.append(msg)
+                    telegram_buttons[msg] = decision_buttons(trade)
                     paper.append(trade)
                     pending_paper_trades.append(trade)
                     pending_alert_keys.append(
@@ -710,8 +739,10 @@ async def main() -> None:
                 else:
                     trade = record_paper_trade(symbol, cont_setup, now,
                                                mode="continuation")
-                    telegram_msgs.append(format_continuation_alert(symbol, cont_setup, now)
-                                         + f"\nTook it? Reply /took {symbol}")
+                    msg = (format_continuation_alert(symbol, cont_setup, now)
+                           + f"\nDifferent fill? /took {symbol} <your price>")
+                    telegram_msgs.append(msg)
+                    telegram_buttons[msg] = decision_buttons(trade)
                     paper.append(trade)
                     pending_paper_trades.append(trade)
                     pending_alert_keys.append(
@@ -874,7 +905,8 @@ async def main() -> None:
 
     sends_ok = True
     for msg in telegram_msgs:
-        if not send_telegram(msg):
+        buttons = telegram_buttons.get(msg)
+        if not (send_telegram(msg, buttons) if buttons else send_telegram(msg)):
             sends_ok = False
         log("--- TELEGRAM ---\n" + msg)
 
