@@ -110,7 +110,7 @@ def test_heartbeat_names_the_running_version(monkeypatch, tmp_path):
 def test_ticket_rounds_down_to_the_lot_step():
     t = m.order_ticket("ETHUSDT", "short", 2616.30, 2692.46, 0.052523, "reversal")
     assert "SELL / SHORT ETHUSDT" in t and "Qty 0.052" in t
-    assert "Take-profit 2463.98 on the FULL qty" in t
+    assert "Take-profit 2463.98 LIMIT on the FULL qty" in t and "Fee tip: TP as a resting LIMIT" in t
     assert "Risk if stopped: $3.96" in t                  # never above $4
 
 

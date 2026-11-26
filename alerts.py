@@ -64,12 +64,17 @@ def order_ticket(symbol: str, direction: str, entry: float, stop: float,
     if mode == "continuation":
         half = math.floor(qty / 2 / step + 1e-9) * step
         if half >= step:
-            lines.append(f"Take-profit {tp} on HALF ({_fmt_qty(half, step)}), trail the rest")
+            lines.append(f"Take-profit {tp} LIMIT on HALF ({_fmt_qty(half, step)}), trail the rest")
         else:
-            lines.append(f"Take-profit {tp} - qty too small to split, so full TP or trail all")
+            lines.append(f"Take-profit {tp} LIMIT - qty too small to split, so full TP or trail all")
     else:
-        lines.append(f"Take-profit {tp} on the FULL qty")
+        lines.append(f"Take-profit {tp} LIMIT on the FULL qty")
     lines.append(f"Risk if stopped: ${qty * dist:.2f} ({100 * qty * dist / CAPITAL:.1f}% of ${CAPITAL:g})")
+    # A resting limit take-profit pays Binance's maker fee, under half the
+    # taker fee a market exit pays; the stop must stay a market order so it
+    # always fills. Every fee figure here and in the backtest assumes taker
+    # on both sides, so this only ever makes real results better than shown.
+    lines.append("Fee tip: TP as a resting LIMIT order (maker fee), and pay fees in BNB")
     return "\n".join(lines)
 
 
@@ -222,6 +227,7 @@ LINE_ICONS = (                      # body lines, by how they start
     ("Stop-market ", "🛑"),
     ("Take-profit ", "🎯"),
     ("Risk if stopped", "💵"),
+    ("Fee tip:", "💡"),
     ("Took it?", "👉"),
     ("Different fill?", "👉"),
     ("Still waiting on", "⏳"),
