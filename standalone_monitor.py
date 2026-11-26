@@ -641,7 +641,7 @@ async def main() -> None:
                     telegram_msgs.append(msg)
                     alert_lines.append(f"[POSITION] {msg.splitlines()[0]}")
                     if (pos.get("closed") and pos.get("exit_price") is not None
-                            and msg.startswith(("STOP HIT", "1:2 TARGET REACHED"))):
+                            and msg.startswith(("STOP HIT", "1:2 TARGET REACHED", "TIME STOP"))):
                         telegram_buttons[msg] = exit_button(symbol, pos["exit_price"])
 
         if symbol in REVERSAL_SYMBOLS:

@@ -320,8 +320,9 @@ def test_a_delivered_heartbeat_is_not_repeated(monkeypatch, tmp_path):
 # --------------------------------------------------------------------------- #
 def _open_long():
     # price in _read() is 2528.52, so this sits at +1.57R — breakeven fires.
+    # Continuation: since Docs/06 (T1) reversal trades get no breakeven move.
     return [{"symbol": "ETHUSDT", "direction": "long", "entry": 2450.0,
-             "stop": 2400.0, "target": 2550.0, "mode": "reversal"}]
+             "stop": 2400.0, "target": 2550.0, "mode": "continuation"}]
 
 
 def test_a_failed_breakeven_message_is_announced_again(monkeypatch, tmp_path):

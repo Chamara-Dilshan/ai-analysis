@@ -122,13 +122,14 @@ Price is already trending and just broke a fresh high/low WITH it. **ALL 6 must 
 | Set SL before entry | Trade without a Stop Loss |
 | Reversal: SL beyond the Order Block. Continuation: SL beyond the breakout candle. | Move SL against your position |
 | Use min 1:2 RR | Hope price reverses back |
-| Move SL to breakeven at TP1 | Add to a losing position |
+| Continuation: move SL to breakeven at 1R | Add to a losing position |
 | Accept small losses quickly | Skip SL because "the chart looks good" |
 
-**Take Profit — Reversal (3A)**
-- TP1 (50%) at 1:2 → move SL to breakeven
-- TP2 (30%) at 1:3 → let it run
-- TP3 (20%) at 1:4+ → trail or target a major level
+**Take Profit — Reversal (3A), updated 2026-11-27**
+- Take the **full position off at 1:2** (a resting LIMIT order, for the maker fee).
+- **No breakeven move.** Tested on five coins never used before (Docs/06): moving the stop to entry at 1R *lowered* profit ($112 → $96) — reversal trades that dip back to entry and then go on to the target were being scratched.
+- **Time stop: if the trade has not reached +0.5R after 8 hours, close it at market.** Same test: profit $112 → $186, and it passed at every timing tried (6, 8, 10, 12 hours); the old coins did not veto it (+3.5%). A bounce that works, works fast. The alert states the deadline and the monitor sends a ⏱️ TIME STOP message when it hits.
+- Exit early on an opposing 1H CHoCH.
 
 **Take Profit — Continuation (3B), updated 2026-08-29**
 - Breakeven stop at 1R (same as always)

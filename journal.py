@@ -9,10 +9,34 @@ Split out of standalone_monitor.py (2026-10-21), which re-exports every
 name here: standalone_monitor.X keeps working for bot.py, backtest.py and
 the tests.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zones import range_since
 from gates import CAPITAL, RISK_PCT, TRIGGER_MAX_AGE
 from alerts import footer
+
+# Reversal time stop (Docs/06, T3, adopted 2026-11-27): a reversal trade that
+# has not reached +0.5R after 8 hours is closed at market. Pre-registered on
+# five never-used coins: +$112 -> +$186, passing at all four N tested
+# (6/8/10/12h), N=8 fixed in advance; no veto on the old coins (+3.5%).
+TIME_STOP_HOURS = 8
+TIME_STOP_MIN_R = 0.5
+# Runs land at :07 each hour; allow a few minutes of scheduling drift.
+_TIME_STOP_AFTER = timedelta(hours=TIME_STOP_HOURS) - timedelta(minutes=10)
+
+
+def _time_stop_due(rec: dict, now_utc: datetime) -> bool:
+    """True exactly once: on the first run at least 8h after opening.
+    Records that the check happened, so it never re-fires later."""
+    if rec.get("time_stop_checked"):
+        return False
+    try:
+        opened = datetime.fromisoformat(rec["opened"])
+    except (KeyError, ValueError):
+        return False
+    if now_utc - opened < _TIME_STOP_AFTER:
+        return False
+    rec["time_stop_checked"] = True
+    return True
 
 
 # The plan's drawdown rule (Section 7, 2026-10-20), measured on the paper
@@ -93,6 +117,16 @@ def update_paper_trade(t: dict, r: dict, now_utc: datetime) -> bool:
         if hit_target:
             t.update(status="win", r=2.0 - fee, closed=now_utc.isoformat())
             return True
+        risk = abs(t["entry"] - t["stop"])
+        if risk > 0:
+            bar_best = ((hi - t["entry"]) if long else (t["entry"] - lo)) / risk
+            t["best_r"] = max(t.get("best_r", 0.0), bar_best)
+            if _time_stop_due(t, now_utc) and t["best_r"] < TIME_STOP_MIN_R:
+                r_now = ((r["price"] - t["entry"]) if long else (t["entry"] - r["price"])) / risk
+                net = round(r_now - fee, 3)
+                t.update(status="win" if net > 0 else "loss", r=net,
+                         closed=now_utc.isoformat(), exit_reason="time_stop")
+                return True
         return False
 
     # --- continuation: trail it ---
@@ -312,9 +346,29 @@ def manage_position(pos: dict, r: dict, now_utc: datetime):
         )
         return msgs
 
-    # 1R — the stop should come to breakeven so the trade cannot turn into a
-    # loser from here.
-    if best_r >= 1 and not pos.get("breakeven_done"):
+    mode = pos.get("mode", "reversal")
+    pos["best_r"] = max(pos.get("best_r", 0.0), best_r)
+
+    # Reversal: the 8-hour time stop. A bounce that works, works fast.
+    if (mode == "reversal" and _time_stop_due(pos, now_utc)
+            and pos["best_r"] < TIME_STOP_MIN_R):
+        pos["closed"] = True
+        pos["exit_price"] = price
+        msgs.append(
+            f"TIME STOP — {pos['symbol']} {pos['direction'].upper()}\n"
+            f"{TIME_STOP_HOURS} hours in and it never reached +{TIME_STOP_MIN_R}R "
+            f"(best {pos['best_r']:.2f}R, now {r_mult:+.2f}R).\n"
+            f"Plan: close it at market now. Reversal bounces that work, work fast; "
+            f"tested on 5 unseen coins, this exit added profit at every N tried.\n"
+            f"Removed from tracking. Log your exit: /closed {pos['symbol']} <price>\n"
+            f"{footer(now_utc)}"
+        )
+        return msgs
+
+    # 1R — continuation only: the stop comes to breakeven. For reversal trades
+    # this was tested (Docs/06, T1) and lowered profit ($112 -> $96), so they
+    # keep their original stop until the 1:2 or the time stop.
+    if mode == "continuation" and best_r >= 1 and not pos.get("breakeven_done"):
         pos["breakeven_done"] = True
         msgs.append(
             f"MOVE STOP TO BREAKEVEN — {pos['symbol']} {pos['direction'].upper()}\n"
@@ -327,7 +381,6 @@ def manage_position(pos: dict, r: dict, now_utc: datetime):
     # a reversal trade is DONE (trailing them lost money out-of-sample); a
     # continuation trade banks half and lets the rest run (trailing them
     # added +52%).
-    mode = pos.get("mode", "reversal")
     if best_r >= 2 and not pos.get("partial_done"):
         pos["partial_done"] = True
         target = round(entry + 2 * risk_dist, 2) if long else round(entry - 2 * risk_dist, 2)

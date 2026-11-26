@@ -221,7 +221,7 @@ def test_position_quiet_before_any_milestone():
 
 
 def test_position_flags_breakeven_at_1r():
-    pos = _pos()
+    pos = _pos(mode="continuation")
     r, now = _tick(77620.0)          # exactly 1R
     msgs = m.manage_position(pos, r, now)
     assert any("BREAKEVEN" in x for x in msgs)
@@ -271,7 +271,7 @@ def test_position_opposing_warning_rearms_after_structure_turns_back():
 
 
 def test_short_position_milestones_run_the_other_way():
-    pos = _pos(direction="short", entry=77200.0, stop=77620.0)
+    pos = _pos(direction="short", entry=77200.0, stop=77620.0, mode="continuation")
     r, now = _tick(76780.0)          # 1R in profit for a short
     msgs = m.manage_position(pos, r, now)
     assert any("BREAKEVEN" in x for x in msgs)

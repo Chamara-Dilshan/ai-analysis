@@ -296,7 +296,7 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
                    funding_filter: float = 0.0, rsi_filter: str = "off",
                    fee_cap: float = None, stop_mode: str = "candle",
                    require_kill_zone: bool = True, choch_flip_hours: float = 0.0,
-                   be_at="default", time_stop=None):
+                   be_at="default", time_stop="default"):
     """start_date/end_date make an out-of-sample run possible: the tuning was
     done on the most recent 18 months, so testing on an earlier window is the
     only way to tell a real edge from a fitted one.
@@ -452,7 +452,9 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
             else:
                 outcome, rr, hours = simulate(
                     c1h, i, setup["direction"], setup["entry"], setup["stop"],
-                    be_at=None if be_at == "default" else be_at, time_stop=time_stop)
+                    be_at=None if be_at == "default" else be_at,
+                    # Live rule since 2026-11-27 (Docs/06, T3): 8h time stop at +0.5R.
+                    time_stop=(8, 0.5) if time_stop == "default" else time_stop)
             # Charge the round trip. Reporting gross R flatters every result;
             # on a $200 account with a 2% risk the fee is a real slice of it.
             fee_r = (setup.get("fee_pct") or 0.0) / 100.0

@@ -63,4 +63,40 @@ than 10%. Old data cannot confirm anything any more, but it can still veto.
   management. Fail: nothing changes, and the idea is not re-tested.
 
 ## Result
-_To be filled in after the runs, without editing anything above this line._
+Run 2026-11-27. Portfolio replay on ADA, DOGE, LINK, LTC, AVAX, 2021-01 → 2026-11
+(both gates, max 2 open, 2% strict, $200):
+
+| Variant | Trades | Win % | Total | USD | Max drawdown | Verdict |
+|---|---|---|---|---|---|---|
+| **Baseline (live rules)** | 1,238 | 28% | +28.0R | **+$112** | −$220 | — |
+| T1: reversal breakeven at 1R | 1,257 | 25% | +24.0R | +$96 | −$175 | ❌ less USD |
+| T3: time stop 6h | 1,258 | 28% | +64.9R | +$260 | −$178 | ✅ |
+| **T3: time stop 8h** | 1,255 | 29% | +46.5R | **+$186** | −$209 | ✅ |
+| T3: time stop 10h | 1,252 | 29% | +41.2R | +$165 | −$199 | ✅ |
+| T3: time stop 12h | 1,250 | 28% | +31.7R | +$127 | −$199 | ✅ |
+| T2: continuation breakeven at 1.5R | 1,189 | 31% | +21.2R | +$85 | −$259 | ❌ |
+| T2: no early breakeven | 1,172 | 32% | +16.6R | +$67 | −$286 | ❌ |
+
+**Veto check for T3 (8h) on the original coins**, both gates, same replay:
+
+| Window | Baseline | 8h time stop |
+|---|---|---|
+| 2019-09 → 2021-01 | +$92 | +$83 |
+| 2021-01 → 2023-01 | +$444 | +$464 |
+| 2023-01 → 2025-02 | +$129 | +$136 |
+| 2025-02 → 2026-11 | +$20 | +$26 |
+| **Combined** | **+$685** | **+$709 (+3.5%)** — no veto |
+
+**Decisions, exactly as pre-registered:**
+- **T1 failed** → the alerts no longer advise a breakeven move on reversal trades,
+  and the monitor no longer sends one for them. Reversal trades keep their
+  original stop until the 1:2 or the time stop.
+- **T2 failed** (both variants) → continuation keeps breakeven at 1R. Not re-tested.
+  Note the lesson again: both variants won *more often* (31-32% vs 28%) and made
+  *less* money.
+- **T3 passed** (4 of 4 N values) → **8-hour time stop adopted** for reversal trades
+  in the paper journal, the real-position management, the alerts and the plan.
+  6h scored higher than 8h; N=8 is used anyway because it was fixed in advance.
+
+The five test coins are now used. The next idea needs fresh coins or the
+forward record.

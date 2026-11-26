@@ -96,9 +96,10 @@ def format_setup_alert(symbol: str, r: dict, setup: dict, now_utc: datetime) -> 
     if m.get("warnings"):
         warn = "\nWarnings: " + "; ".join(str(w) for w in m["warnings"])
 
-    # 1R from entry — where the stop moves to break even.
-    r_dist = abs(entry - stop)
-    breakeven = round(entry + r_dist, 2) if d == "LONG" else round(entry - r_dist, 2)
+    # The 8-hour time stop's deadline, in UTC and Sri Lanka time.
+    deadline = now_utc + timedelta(hours=8)
+    time_stop_at = (f"{deadline.strftime('%H:%M')} UTC / "
+                    f"{(deadline + SL_OFFSET).strftime('%H:%M')} SL")
 
     return (
         f"SETUP READY — {symbol} {d}\n"
@@ -109,12 +110,10 @@ def format_setup_alert(symbol: str, r: dict, setup: dict, now_utc: datetime) -> 
         f"Targets 1:2={m['plan_target_prices']['1:2']}  "
         f"1:3={m['plan_target_prices']['1:3']}\n"
         f"Approx liq {m['approx_liquidation_price']}  |  Fees ~{m['fees']['pct_of_risk']}% of risk\n\n"
-        f"Manage: breakeven stop at {breakeven} (1R), then take the FULL "
-        f"position off at 1:2. Trailing was re-tested on corrected data over "
-        f"three windows and won only one of them (it is not a money-loser — "
-        f"that older claim was wrong — just not better here), so the fixed "
-        f"1:2 stands. Exit on an opposing 1H CHoCH rather "
-        f"than waiting for the stop.\n"
+        f"Manage: keep the stop where it is (no breakeven move - tested, it "
+        f"cost money on reversals) and take the FULL position off at 1:2. "
+        f"Time stop: if it hasn't reached +0.5R by {time_stop_at}, close at market. "
+        f"Exit early on an opposing 1H CHoCH.\n"
         f"1D {r['trend_1d']} / 4H {r['trend_4h']} — aligned.\n"
         f"{warn}\n"
         f"Math only, NOT a recommendation. You decide.\n"
@@ -214,6 +213,7 @@ HEADER_ICONS = (                    # first match wins: longer prefixes first
     ("MOVE STOP TO BREAKEVEN", "🛡️"),
     ("MOVE STOP", "📍"),
     ("1:2 TARGET REACHED", "💰"),
+    ("TIME STOP", "⏱️"),
     ("OPPOSING SIGNAL", "🔄"),
     ("DRAWDOWN STOP", "⛔"),
     ("DRAWDOWN REVIEW", "⚠️"),
