@@ -152,7 +152,7 @@ def test_setup_alert_sizes_and_warnings_name_the_coin():
     setup = {"entry": 2616.30, "stop": 2692.46, "direction": "short",
              "kill_zone": "london", "zone": {"bottom": 2600, "top": 2690}}
     msg = m.format_setup_alert("ETHUSDT", {"trend_1d": "down", "trend_4h": "down"}, setup, NOW)
-    assert "Size " in msg and " ETH ($" in msg and " BTC" not in msg
+    assert "Qty 0.052 ETH" in msg and " BTC" not in msg
 
 
 def test_risk_warning_uses_the_asset_given():
@@ -164,3 +164,15 @@ def test_risk_warning_uses_the_asset_given():
     w_btc = risk.position_size(entry=60000, stop_loss=56000, capital=200, risk_pct=2,
                                leverage=5)["warnings"]
     assert any("BTC /" in x for x in w_btc)
+
+
+def test_size_and_risk_appear_once_in_the_order_block():
+    # Regression (2026-11-27): an unrounded "Size 0.004737" line sat under the
+    # ORDER block's "Qty 0.004" and the two disagreed.
+    setup = {"entry": 59300.7, "stop": 60145.19, "direction": "short",
+             "kill_zone": "london", "zone": {"bottom": 59451.1, "top": 60085.1}}
+    msg = m.format_setup_alert("BTCUSDT", {"trend_1d": "down", "trend_4h": "down"}, setup, NOW)
+    assert "Size " not in msg and "margin@" not in msg and "Risk $" not in msg
+    assert "Qty 0.004 BTC  (~$237, margin ~$47 at 5x)" in msg
+    assert "Risk if stopped: $3.38 (1.7% of $200)" in msg
+    assert "Approx liq " in msg and "Fees ~" in msg

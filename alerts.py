@@ -58,7 +58,8 @@ def order_ticket(symbol: str, direction: str, entry: float, stop: float,
     long = direction == "long"
     tp = round(entry + 2 * dist if long else entry - 2 * dist, 6)
     lines = [f"ORDER - {'BUY / LONG' if long else 'SELL / SHORT'} {symbol}",
-             f"Qty {_fmt_qty(qty, step)}  (~${qty * entry:,.0f})",
+             f"Qty {_fmt_qty(qty, step)} {_asset(symbol)}  (~${qty * entry:,.0f}, "
+             f"margin ~${qty * entry / LEVERAGE:,.0f} at {LEVERAGE:g}x)",
              f"Stop-market {stop}"]
     if mode == "continuation":
         half = math.floor(qty / 2 / step + 1e-9) * step
@@ -68,13 +69,14 @@ def order_ticket(symbol: str, direction: str, entry: float, stop: float,
             lines.append(f"Take-profit {tp} - qty too small to split, so full TP or trail all")
     else:
         lines.append(f"Take-profit {tp} on the FULL qty")
-    lines.append(f"Risk if stopped: ${qty * dist:.2f}")
+    lines.append(f"Risk if stopped: ${qty * dist:.2f} ({100 * qty * dist / CAPITAL:.1f}% of ${CAPITAL:g})")
     return "\n".join(lines)
 
 
 def format_setup_alert(symbol: str, r: dict, setup: dict, now_utc: datetime) -> str:
     """The message Chamara actually wants: what triggered, the numbers, and
-    the risk-management levels — not just 'a level moved'."""
+    the risk-management levels — not just 'a level moved'. Size, margin and
+    dollar risk appear once, in the ORDER block."""
     entry, stop = setup["entry"], setup["stop"]
     d = setup["direction"].upper()
     try:
@@ -99,13 +101,9 @@ def format_setup_alert(symbol: str, r: dict, setup: dict, now_utc: datetime) -> 
         f"{order_ticket(symbol, setup['direction'], entry, stop, m['position']['size_btc'], 'reversal')}\n\n"
         f"Entry {entry}  |  Stop {stop}  |  Plan check: {verdict}\n"
         f"Zone {setup['zone']['bottom']}-{setup['zone']['top']}\n"
-        f"Size {m['position']['size_btc']} {_asset(symbol)} (${m['position']['notional_usd']}), "
-        f"margin@{LEVERAGE}x ${m['position']['margin_by_leverage_usd'][f'{LEVERAGE}x']}\n"
-        f"Risk ${m['risk_amount_usd']} ({m['inputs']['risk_pct']}%), "
-        f"approx liq {m['approx_liquidation_price']}\n"
         f"Targets 1:2={m['plan_target_prices']['1:2']}  "
         f"1:3={m['plan_target_prices']['1:3']}\n"
-        f"Fees ~{m['fees']['pct_of_risk']}% of risk\n\n"
+        f"Approx liq {m['approx_liquidation_price']}  |  Fees ~{m['fees']['pct_of_risk']}% of risk\n\n"
         f"Manage: breakeven stop at {breakeven} (1R), then take the FULL "
         f"position off at 1:2. Trailing was re-tested on corrected data over "
         f"three windows and won only one of them (it is not a money-loser — "
@@ -121,11 +119,13 @@ def format_setup_alert(symbol: str, r: dict, setup: dict, now_utc: datetime) -> 
 
 def format_continuation_alert(symbol: str, setup: dict, now_utc: datetime) -> str:
     """The continuation-mode counterpart to format_setup_alert. No zone to
-    quote — the fresh trend-aligned 4H BOS itself is the trigger — and the
-    risk % actually used can be above the plan's default 2% when the
-    structurally-correct stop is wide enough to fall under Binance's $100
-    minimum at 2% (Chamara's call, 2026-08-29: size to the minimum instead
-    of shrinking the stop or skipping the trade)."""
+    quote — the fresh trend-aligned 4H BOS itself is the trigger. Since
+    "2% strict" (2026-10-21) a setup needing more than 2% risk never reaches
+    here; the gate skips it.
+
+    Size, margin and dollar risk live only in the ORDER block, rounded to what
+    Binance accepts. A second, unrounded size line used to sit below it and
+    disagreed with it (Qty 0.004 vs Size 0.004737); it was removed 2026-11-27."""
     entry, stop = setup["entry"], setup["stop"]
     d = setup["direction"].upper()
     risk_pct_used = setup.get("risk_pct_used", RISK_PCT)
@@ -140,11 +140,6 @@ def format_continuation_alert(symbol: str, setup: dict, now_utc: datetime) -> st
     warn = ""
     if m.get("warnings"):
         warn = "\nWarnings: " + "; ".join(str(w) for w in m["warnings"])
-    risk_note = (
-        f" (above the default {RISK_PCT}% — sized up to clear Binance's "
-        f"${risk.MIN_NOTIONAL_USD:.0f} minimum at this stop width)"
-        if risk_pct_used > RISK_PCT else ""
-    )
 
     r_dist = abs(entry - stop)
     breakeven = round(entry + r_dist, 2) if d == "LONG" else round(entry - r_dist, 2)
@@ -157,13 +152,9 @@ def format_continuation_alert(symbol: str, setup: dict, now_utc: datetime) -> st
         f"{order_ticket(symbol, setup['direction'], entry, stop, m['position']['size_btc'], 'continuation')}\n\n"
         f"Entry {entry}  |  Stop {stop} (breakout candle's own low/high)  |  "
         f"Plan check: {verdict}\n"
-        f"Size {m['position']['size_btc']} {_asset(symbol)} (${m['position']['notional_usd']}), "
-        f"margin@{LEVERAGE}x ${m['position']['margin_by_leverage_usd'][f'{LEVERAGE}x']}\n"
-        f"Risk ${m['risk_amount_usd']} ({risk_pct_used}%){risk_note}, "
-        f"approx liq {m['approx_liquidation_price']}\n"
         f"Targets 1:2={m['plan_target_prices']['1:2']}  "
         f"1:3={m['plan_target_prices']['1:3']}\n"
-        f"Fees ~{m['fees']['pct_of_risk']}% of risk\n\n"
+        f"Approx liq {m['approx_liquidation_price']}  |  Fees ~{m['fees']['pct_of_risk']}% of risk\n\n"
         f"Manage: breakeven stop at {breakeven} (1R), then trail behind each "
         f"new 4H swing — the default, but NOT unconditional. On corrected "
         f"out-of-sample data trailing beats a fixed 1:2 overall (+128R vs "

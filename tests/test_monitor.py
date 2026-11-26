@@ -190,7 +190,7 @@ def test_alert_message_carries_the_numbers_that_matter():
     setup = m.evaluate_setup(r, now)
     msg = m.format_setup_alert("BTCUSDT", r, setup, now)
     for expected in ("SETUP READY", "BTCUSDT", "LONG", "Entry", "Stop",
-                     "Size", "Targets", "breakeven", "NOT a recommendation"):
+                     "ORDER", "Qty", "Targets", "breakeven", "NOT a recommendation"):
         assert expected in msg
 
 
@@ -516,7 +516,7 @@ def test_continuation_alert_carries_the_numbers_that_matter():
     setup = m.evaluate_trend_continuation_setup("up", event, _cont_candles(), 74400.0, now)
     msg = m.format_continuation_alert("BTCUSDT", setup, now)
     for expected in ("CONTINUATION SETUP", "BTCUSDT", "LONG", "Entry", "Stop",
-                      "Size", "Targets", "breakeven", "NOT a recommendation"):
+                      "ORDER", "Qty", "Targets", "breakeven", "NOT a recommendation"):
         assert expected in msg
 
 
