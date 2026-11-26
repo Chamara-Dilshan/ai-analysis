@@ -154,34 +154,51 @@ def rsi_side(trade):
     return "same-side" if d == wanted else "opposite"
 
 
-def simulate(candles_1h, start_idx, direction, entry, stop, max_hours=240):
+def simulate(candles_1h, start_idx, direction, entry, stop, max_hours=240,
+             be_at=None, time_stop=None):
     """Walk forward from the bar after entry to the first of stop or 1:2.
 
     Returns (outcome, r_multiple, hours_held). Unresolved trades are reported
     separately rather than silently counted as wins — an open trade is not a
     profitable one.
+
+    Optional exits, both off by default (Docs/06 tests them):
+      be_at      move the stop to entry once a bar reaches +be_at R; it takes
+                 effect from the NEXT bar, and a stop-out there scores 0R.
+      time_stop  (hours, min_r): at the close of bar `hours`, exit at that
+                 close if the trade has not yet reached +min_r R.
     """
     risk = abs(entry - stop)
-    target = entry + 2 * risk if direction == "long" else entry - 2 * risk
+    long = direction == "long"
+    target = entry + 2 * risk if long else entry - 2 * risk
+    cur_stop, best = stop, 0.0
     for offset in range(1, max_hours + 1):
         i = start_idx + offset
         if i >= len(candles_1h):
             break
         c = candles_1h[i]
-        if direction == "long":
-            hit_stop, hit_target = c["low"] <= stop, c["high"] >= target
+        if long:
+            hit_stop, hit_target = c["low"] <= cur_stop, c["high"] >= target
         else:
-            hit_stop, hit_target = c["high"] >= stop, c["low"] <= target
+            hit_stop, hit_target = c["high"] >= cur_stop, c["low"] <= target
         # Pessimistic when a single candle covers both.
         if hit_stop:
-            return "loss", -1.0, offset
+            r_stop = ((cur_stop - entry) if long else (entry - cur_stop)) / risk
+            return ("loss" if r_stop < 0 else "scratch"), r_stop, offset
         if hit_target:
             return "win", 2.0, offset
+        best = max(best, ((c["high"] - entry) if long else (entry - c["low"])) / risk)
+        if be_at is not None and best >= be_at:
+            cur_stop = entry
+        if time_stop is not None and offset == time_stop[0] and best < time_stop[1]:
+            r_close = ((c["close"] - entry) if long else (entry - c["close"])) / risk
+            return ("win" if r_close > 0 else "loss"), r_close, offset
     return "open", 0.0, max_hours
 
 
 def simulate_trailing(candles, start_idx, direction, entry, stop,
-                       swing_strength=2, max_candles=120, first_candle=None):
+                       swing_strength=2, max_candles=120, first_candle=None,
+                       be_at=1.0):
     """Timeframe-agnostic alternative to simulate()'s fixed 1:2 exit. Added
     2026-08-29 for continuation trades, extended the same day to reversal
     trades too — same policy, just fed a different candle list (4H +
@@ -234,9 +251,12 @@ def simulate_trailing(candles, start_idx, direction, entry, stop,
             return ("win" if total > 0 else "loss"), total
         if hit_2r and not state["partial"]:
             state.update(partial=True, partial_r=0.5 * 2.0, stop=entry, breakeven=True)
-        elif not state["breakeven"]:
-            hit_1r = c["high"] >= entry + risk if long else c["low"] <= entry - risk
-            if hit_1r:
+        elif not state["breakeven"] and be_at is not None:
+            # be_at=1.0 is the live rule; Docs/06 tests 1.5 and None (no
+            # early breakeven - the stop still goes to entry at the 1:2 half).
+            hit_be = (c["high"] >= entry + be_at * risk if long
+                      else c["low"] <= entry - be_at * risk)
+            if hit_be:
                 state.update(stop=entry, breakeven=True)
         return None
 
@@ -275,7 +295,8 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
                     mode: str = "reversal", exit_style: str = "fixed",
                    funding_filter: float = 0.0, rsi_filter: str = "off",
                    fee_cap: float = None, stop_mode: str = "candle",
-                   require_kill_zone: bool = True, choch_flip_hours: float = 0.0):
+                   require_kill_zone: bool = True, choch_flip_hours: float = 0.0,
+                   be_at="default", time_stop=None):
     """start_date/end_date make an out-of-sample run possible: the tuning was
     done on the most recent 18 months, so testing on an earlier window is the
     only way to tell a real edge from a fitted one.
@@ -419,7 +440,8 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
                              "volume": sum(b["volume"] for b in rem)}
                 outcome, rr, candles_held = simulate_trailing(
                     c4h, i4, setup["direction"], setup["entry"], setup["stop"],
-                    swing_strength=2, max_candles=120, first_candle=first)
+                    swing_strength=2, max_candles=120, first_candle=first,
+                    be_at=1.0 if be_at == "default" else be_at)
                 hours = len(rem) + candles_held * 4
             elif mode == "reversal" and exit_style == "trailing":
                 # Reversal already operates directly on c1h at index i — no
@@ -429,7 +451,8 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
                     swing_strength=2, max_candles=240)
             else:
                 outcome, rr, hours = simulate(
-                    c1h, i, setup["direction"], setup["entry"], setup["stop"])
+                    c1h, i, setup["direction"], setup["entry"], setup["stop"],
+                    be_at=None if be_at == "default" else be_at, time_stop=time_stop)
             # Charge the round trip. Reporting gross R flatters every result;
             # on a $200 account with a 2% risk the fee is a real slice of it.
             fee_r = (setup.get("fee_pct") or 0.0) / 100.0
