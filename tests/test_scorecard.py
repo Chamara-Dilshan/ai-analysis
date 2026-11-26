@@ -138,3 +138,29 @@ def test_setup_alert_carries_the_ticket():
     r = {"trend_1d": "down", "trend_4h": "down"}
     msg = m.format_setup_alert("ETHUSDT", r, setup, NOW)
     assert "ORDER - SELL / SHORT ETHUSDT" in msg
+
+
+# --------------------------------------------------------------------------- #
+# sizes are counted in the coin being traded, not always "BTC"
+# --------------------------------------------------------------------------- #
+def test_plan_math_names_the_coin_it_sizes():
+    line = m.format_math("Support-bounce", 1641.92, 1553.87, "ETHUSDT")
+    assert " ETH (" in line and "BTC" not in line
+
+
+def test_setup_alert_sizes_and_warnings_name_the_coin():
+    setup = {"entry": 2616.30, "stop": 2692.46, "direction": "short",
+             "kill_zone": "london", "zone": {"bottom": 2600, "top": 2690}}
+    msg = m.format_setup_alert("ETHUSDT", {"trend_1d": "down", "trend_4h": "down"}, setup, NOW)
+    assert "Size " in msg and " ETH ($" in msg and " BTC" not in msg
+
+
+def test_risk_warning_uses_the_asset_given():
+    import risk
+    w = risk.position_size(entry=1700, stop_loss=1600, capital=200, risk_pct=2,
+                           leverage=5, asset="ETH")["warnings"]
+    assert any("ETH /" in x for x in w) and not any("BTC" in x for x in w)
+    # The MCP tool's default stays BTC.
+    w_btc = risk.position_size(entry=60000, stop_loss=56000, capital=200, risk_pct=2,
+                               leverage=5)["warnings"]
+    assert any("BTC /" in x for x in w_btc)

@@ -37,6 +37,7 @@ def position_size(
     risk_pct: float = 1.0,
     leverage: float = 3.0,
     taker_fee_pct: float = DEFAULT_TAKER_FEE_PCT,
+    asset: str = "BTC",
 ) -> dict:
     """
     Compute a plan-compliant position from an entry, a stop, and (optionally) a
@@ -109,8 +110,8 @@ def position_size(
         warnings.append(f"Leverage {leverage}x exceeds your {MAX_LEVERAGE}x cap.")
     if size_btc < MIN_QTY_BTC or notional < MIN_NOTIONAL_USD:
         warnings.append(
-            f"Position (~{round(size_btc, 6)} BTC / ${round(notional, 2)}) is below "
-            f"Binance's minimum ({MIN_QTY_BTC} BTC / ${MIN_NOTIONAL_USD}). To place it "
+            f"Position (~{round(size_btc, 6)} {asset} / ${round(notional, 2)}) is below "
+            f"Binance's minimum ({MIN_QTY_BTC} {asset} / ${MIN_NOTIONAL_USD}). To place it "
             "you'd have to break your risk rule — the plan says SKIP this trade."
         )
     sl_beyond_liq = (

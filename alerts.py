@@ -78,7 +78,8 @@ def format_setup_alert(symbol: str, r: dict, setup: dict, now_utc: datetime) -> 
     d = setup["direction"].upper()
     try:
         m = risk.position_size(entry=entry, stop_loss=stop, capital=CAPITAL,
-                                risk_pct=RISK_PCT, leverage=LEVERAGE)
+                                risk_pct=RISK_PCT, leverage=LEVERAGE,
+                                asset=_asset(symbol))
     except Exception as e:
         return f"SETUP READY {symbol} {d} @ {entry} / stop {stop} (math failed: {e})"
 
@@ -97,7 +98,7 @@ def format_setup_alert(symbol: str, r: dict, setup: dict, now_utc: datetime) -> 
         f"{order_ticket(symbol, setup['direction'], entry, stop, m['position']['size_btc'], 'reversal')}\n\n"
         f"Entry {entry}  |  Stop {stop}  |  Plan check: {verdict}\n"
         f"Zone {setup['zone']['bottom']}-{setup['zone']['top']}\n"
-        f"Size {m['position']['size_btc']} (${m['position']['notional_usd']}), "
+        f"Size {m['position']['size_btc']} {_asset(symbol)} (${m['position']['notional_usd']}), "
         f"margin@{LEVERAGE}x ${m['position']['margin_by_leverage_usd'][f'{LEVERAGE}x']}\n"
         f"Risk ${m['risk_amount_usd']} ({m['inputs']['risk_pct']}%), "
         f"approx liq {m['approx_liquidation_price']}\n"
@@ -129,7 +130,8 @@ def format_continuation_alert(symbol: str, setup: dict, now_utc: datetime) -> st
     risk_pct_used = setup.get("risk_pct_used", RISK_PCT)
     try:
         m = risk.position_size(entry=entry, stop_loss=stop, capital=CAPITAL,
-                                risk_pct=risk_pct_used, leverage=LEVERAGE)
+                                risk_pct=risk_pct_used, leverage=LEVERAGE,
+                                asset=_asset(symbol))
     except Exception as e:
         return f"CONTINUATION SETUP {symbol} {d} @ {entry} / stop {stop} (math failed: {e})"
 
@@ -154,7 +156,7 @@ def format_continuation_alert(symbol: str, setup: dict, now_utc: datetime) -> st
         f"{order_ticket(symbol, setup['direction'], entry, stop, m['position']['size_btc'], 'continuation')}\n\n"
         f"Entry {entry}  |  Stop {stop} (breakout candle's own low/high)  |  "
         f"Plan check: {verdict}\n"
-        f"Size {m['position']['size_btc']} (${m['position']['notional_usd']}), "
+        f"Size {m['position']['size_btc']} {_asset(symbol)} (${m['position']['notional_usd']}), "
         f"margin@{LEVERAGE}x ${m['position']['margin_by_leverage_usd'][f'{LEVERAGE}x']}\n"
         f"Risk ${m['risk_amount_usd']} ({risk_pct_used}%){risk_note}, "
         f"approx liq {m['approx_liquidation_price']}\n"
@@ -177,15 +179,20 @@ def format_continuation_alert(symbol: str, setup: dict, now_utc: datetime) -> st
     )
 
 
-def format_math(label: str, entry: float, stop: float) -> str:
+def _asset(symbol: str) -> str:
+    """The coin a USDT-M symbol's size is counted in: ETHUSDT -> ETH."""
+    return symbol[:-4] if symbol.endswith("USDT") else symbol
+
+
+def format_math(label: str, entry: float, stop: float, symbol: str = "BTCUSDT") -> str:
     try:
         m = risk.position_size(entry=entry, stop_loss=stop, capital=200,
-                                risk_pct=2, leverage=5)
+                                risk_pct=2, leverage=5, asset=_asset(symbol))
         verdict = "PASS" if m["passes_plan"] else "FAIL"
         return (
             f"    {label} math (plan check, NOT a recommendation): "
             f"{m['direction'].upper()} @ {entry} / stop {stop} -> {verdict}; "
-            f"size {m['position']['size_btc']} BTC "
+            f"size {m['position']['size_btc']} {_asset(symbol)} "
             f"(${m['position']['notional_usd']}), "
             f"margin@5x ${m['position']['margin_by_leverage_usd']['5x']}, "
             f"approx liq {m['approx_liquidation_price']}, "

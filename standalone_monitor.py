@@ -738,7 +738,7 @@ async def main() -> None:
                 alert_lines.append(
                     f"[ALERT] {symbol} entered support zone {demand_str} @ ${price}"
                 )
-                alert_lines.append(format_math("Support-bounce", price, r["demand"]["bottom"]))
+                alert_lines.append(format_math("Support-bounce", price, r["demand"]["bottom"], symbol))
             elif kind == "broke_bull_confirm":
                 alert_lines.append(
                     f"[ALERT] {symbol} broke ABOVE {r['bull_confirm']} @ ${price} (bullish)"
@@ -749,13 +749,13 @@ async def main() -> None:
                     stop = r["demand"]["bottom"]
                 else:
                     stop = round(price * 0.98, 2)
-                alert_lines.append(format_math("Breakout", price, stop))
+                alert_lines.append(format_math("Breakout", price, stop, symbol))
             elif kind == "broke_bear_confirm":
                 alert_lines.append(
                     f"[ALERT] {symbol} broke BELOW {r['bear_confirm']} @ ${price} (bearish)"
                 )
                 stop = r["recent_high_4h"] or round(price * 1.02, 2)
-                alert_lines.append(format_math("Breakdown", price, stop))
+                alert_lines.append(format_math("Breakdown", price, stop, symbol))
             elif kind in ("new_4h_event", "new_1d_event"):
                 tf = "4H" if kind == "new_4h_event" else "1D"
                 alert_lines.append(
