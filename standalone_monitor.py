@@ -92,6 +92,7 @@ from gates import (  # noqa: F401
     evaluate_trend_continuation_setup,
 )
 from alerts import (  # noqa: F401
+    decorate,
     LOT_STEPS,
     SL_OFFSET,
     _fmt_qty,
@@ -248,6 +249,7 @@ def send_telegram(message: str) -> bool:
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
         return False
+    message = decorate(message)      # icons are added here and nowhere else
     try:
         resp = httpx.post(
             f"https://api.telegram.org/bot{token}/sendMessage",

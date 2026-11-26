@@ -8,6 +8,7 @@ the tests.
 """
 from datetime import datetime, timedelta
 import math
+import re
 import risk
 from gates import CAPITAL, LEVERAGE, RISK_PCT
 
@@ -201,3 +202,88 @@ def format_math(label: str, entry: float, stop: float, symbol: str = "BTCUSDT") 
         )
     except Exception as e:
         return f"    (math skipped: {e})"
+
+
+# --------------------------------------------------------------------------- #
+# Telegram presentation: one icon per kind of message, so its type reads at a
+# glance on a phone. Applied only as a message leaves (send_telegram):
+# everything upstream - dedup keys, /pause, the log, the tests - keeps
+# matching the plain text, so an icon can never break a filter.
+# --------------------------------------------------------------------------- #
+HEADER_ICONS = (                    # first match wins: longer prefixes first
+    ("SETUP READY", "🎯"),
+    ("CONTINUATION SETUP", "⚡"),
+    ("HEADS UP", "👀"),
+    ("STOP HIT", "❌"),
+    ("MOVE STOP TO BREAKEVEN", "🛡️"),
+    ("MOVE STOP", "📍"),
+    ("1:2 TARGET REACHED", "💰"),
+    ("OPPOSING SIGNAL", "🔄"),
+    ("DRAWDOWN STOP", "⛔"),
+    ("DRAWDOWN REVIEW", "⚠️"),
+    ("MONITOR PROBLEM", "🚨"),
+    ("Daily check-in", "💓"),
+    ("WEEKLY SCORECARD", "📊"),
+)
+
+LINE_ICONS = (                      # body lines, by how they start
+    ("ORDER - ", "📝"),
+    ("Stop-market ", "🛑"),
+    ("Take-profit ", "🎯"),
+    ("Risk if stopped", "💵"),
+    ("Took it?", "👉"),
+    ("Still waiting on", "⏳"),
+    ("Manage:", "🧭"),
+    ("Warnings:", "⚠️"),
+    ("Math only", "ℹ️"),
+    ("news clear", "📰"),
+    ("NEWS BLACKOUT", "📰"),
+    ("Running ", "🔖"),
+    ("System (paper)", "🤖"),
+    ("You (real)", "👤"),
+    ("Drawdown:", "📉"),
+    ("Alerts you took", "✋"),
+    ("Fills vs alerts", "🧾"),
+)
+
+_TREND = re.compile(r"\b(1D|4H|1H) (up|down)\b")
+_FOOTER = re.compile(r"^UTC (\d\d:\d\d) \| SL (\d\d:\d\d( \(\+1d\))?) \(UTC\+5:30\) \| (next 4H close ~\d+ min)$")
+
+
+def _verdict_icon(line: str) -> str:
+    if "BELOW the backtests" in line:
+        return "⛔"
+    if "below the usual range" in line:
+        return "⚠️"
+    if "above the usual range" in line:
+        return "📈"
+    return "✅"
+
+
+def decorate(message: str) -> str:
+    """Add icons to an outgoing Telegram message. Idempotent, and a message
+    of no known kind (a bot reply, say) passes through untouched apart from
+    the shared footer and trend arrows."""
+    lines = message.split("\n")
+    first = lines[0]
+    for prefix, icon in HEADER_ICONS:
+        if first.startswith(prefix):
+            first = f"{icon} {first}"
+            break
+    first = re.sub(r"(?<![🟢🔴]) (LONG|long)\b", r" 🟢 \1", first)
+    first = re.sub(r"(?<![🟢🔴]) (SHORT|short)\b", r" 🔴 \1", first)
+    out = [first]
+    for line in lines[1:]:
+        m = _FOOTER.match(line)
+        if m:
+            out.append(f"🕒 UTC {m.group(1)} · 🇱🇰 SL {m.group(2)} · ⏳ {m.group(4)}")
+            continue
+        for prefix, icon in LINE_ICONS:
+            if line.startswith(prefix):
+                line = f"{icon} {line}"
+                break
+        if line.startswith("Verdict:"):
+            line = f"{_verdict_icon(line)} {line}"
+        line = _TREND.sub(lambda t: f"{t.group(1)} {'🔺' if t.group(2) == 'up' else '🔻'}", line)
+        out.append(line)
+    return "\n".join(out)
