@@ -50,7 +50,7 @@ HELP = (
     "/scorecard - the weekly scorecard, now\n"
     "/dashboard - charts of both records, as a file\n"
     "/positions - your open trades with live profit/loss\n"
-    "/chart BTC - chart image with zones and your trade levels\n"
+    "/chart BTC - chart image with zones and your trade levels (no coin = BTC)\n"
     "/alert BTC 62000 - tell me when BTC reaches 62000\n"
     "/alerts - list price alerts;  /unalert 3 or /unalert all\n"
     "/month - this month's report (/month 2026-10 for another)\n"
@@ -513,9 +513,9 @@ def cmd_month(args: list, now: datetime) -> str:
 
 
 def cmd_chart(args: list, now: datetime) -> str:
-    if len(args) != 1:
-        return "Usage: /chart BTC"
-    sym = symbol_of(args[0])
+    if len(args) > 1:
+        return "Usage: /chart BTC  (no coin = BTC)"
+    sym = symbol_of(args[0] if args else "BTC")
     import chart                                   # matplotlib loads only when asked
     png = chart.build_chart(sym, mon.load_positions())
     if mon.send_photo(f"{sym}-{now.strftime('%Y%m%d-%H%M')}.png", png,

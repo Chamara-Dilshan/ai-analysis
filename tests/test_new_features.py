@@ -129,6 +129,10 @@ def test_chart_command_sends_a_photo(files, monkeypatch):
     monkeypatch.setattr(m, "send_photo", lambda name, content, caption="": photos.append(name) or True)
     assert bot.handle("/chart eth", NOW) == "Chart sent above."
     assert photos[0].startswith("ETHUSDT-")
+    # No coin given: BTC, not a usage error.
+    assert bot.handle("/chart", NOW) == "Chart sent above."
+    assert photos[1].startswith("BTCUSDT-")
+    assert bot.handle("/chart btc eth", NOW).startswith("Usage: /chart BTC")
 
 
 # --------------------------------------------------------------------------- #
