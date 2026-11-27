@@ -1,4 +1,4 @@
-# Crypto Futures Setup Monitor
+# <img src="Docs/images/logo.svg" width="40" height="40" align="top" alt=""> Crypto Futures Setup Monitor
 
 [![tests](https://github.com/Chamara-Dilshan/ai-analysis/actions/workflows/tests.yml/badge.svg)](https://github.com/Chamara-Dilshan/ai-analysis/actions/workflows/tests.yml)
 
@@ -60,7 +60,7 @@ flowchart TB
 | Runs where | What |
 |---|---|
 | Oracle Cloud VM (Mumbai) | `cron` hourly monitor, `systemd` Telegram bot, daily backups, daily public dashboard |
-| GitHub Actions | lint + 338 tests on every push |
+| GitHub Actions | lint + 343 tests on every push |
 | `update.sh` on the VM | tests the new commit in a throwaway worktree and only deploys it if every test passes |
 
 Why Mumbai: Binance refuses US IP addresses (HTTP 451), and GitHub's runners are in the US. The tests mock
@@ -133,7 +133,7 @@ or a Linux VM).
 
 ```bash
 python -m venv venv && venv/bin/pip install -r requirements-dev.txt
-venv/bin/python -m pytest -q          # 338 tests, Binance mocked
+venv/bin/python -m pytest -q          # 343 tests, Binance mocked
 venv/bin/ruff check .
 venv/bin/python backtest.py --mode continuation --exit trailing --start 2023-01-01 --end 2025-02-01
 venv/bin/python standalone_monitor.py # one hourly check (needs Binance access from a non-US IP)

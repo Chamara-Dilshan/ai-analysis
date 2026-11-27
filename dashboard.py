@@ -10,13 +10,15 @@ Nothing is hosted: the file opens in the phone's browser, offline.
     - each gate's record, and the latest trades
 
 Pure function of the journals; inline SVG plus a few lines of JS for the
-hover readout. No dependencies, no network.
+hover readout. No network; the logo and icons (brand.py) are inlined too.
 """
+import base64
 import html
 import json
 import math
 from datetime import datetime
 
+import brand
 import scorecard
 
 CAPITAL = 200.0
@@ -219,6 +221,10 @@ def build_dashboard(paper: list, real: list, now: datetime, version: str = "",
         '<span><b style="background:var(--series-2)"></b>Real (trades you took)</span>')
 
     return TEMPLATE.format(
+        title="Crypto Setup Monitor" if public else "Trading dashboard",
+        favicon=brand.svg_data_uri(),
+        touch_icon=_touch_icon(),
+        logo=brand.svg(36),
         heading="Crypto setup monitor: live record" if public else "Trading dashboard",
         intro=PUBLIC_INTRO if public else "",
         footer=PUBLIC_FOOTER if public else "",
@@ -237,10 +243,23 @@ def build_dashboard(paper: list, real: list, now: datetime, version: str = "",
     )
 
 
+def _touch_icon() -> str:
+    """The phone home-screen icon (iOS wants a PNG, not the SVG). Pillow
+    arrives with matplotlib; without it the page simply has no touch icon."""
+    try:
+        png = brand.png(180)
+    except ImportError:
+        return ""
+    return ('<link rel="apple-touch-icon" href="data:image/png;base64,'
+            + base64.b64encode(png).decode() + '">')
+
+
 TEMPLATE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trading Dashboard</title>
+<title>{title}</title>
+<link rel="icon" type="image/svg+xml" href="{favicon}">
+{touch_icon}
 <style>
 :root {{
   color-scheme: light;
@@ -264,7 +283,9 @@ TEMPLATE = """<!doctype html>
 body {{ margin: 0; background: var(--surface); color: var(--text-primary);
   font: 15px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }}
 main {{ max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }}
-h1 {{ font-size: 22px; margin: 0 0 2px; }}
+h1 {{ font-size: 22px; margin: 0; }}
+.brand {{ display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }}
+.brand svg {{ width: 36px; height: 36px; margin: 0; flex: none; }}
 h2 {{ font-size: 16px; margin: 0 0 4px; }}
 .sub, .note {{ color: var(--text-secondary); font-size: 13px; margin: 0; }}
 .tiles {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -305,7 +326,7 @@ th {{ color: var(--text-secondary); font-weight: 600; font-size: 12px; }}
 .scroll {{ overflow-x: auto; }}
 </style></head>
 <body><main>
-<h1>{heading}</h1>
+<div class="brand">{logo}<h1>{heading}</h1></div>
 <p class="sub">Generated {generated} · {version}</p>
 {intro}
 <div class="tiles">
