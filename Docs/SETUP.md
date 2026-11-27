@@ -107,8 +107,29 @@ Deploy updates with `./update.sh`: it tests the new commit in a throwaway
 worktree and virtualenv first and changes nothing live if any test fails.
 `./update.sh <commit>` rolls back.
 
-**Harden the VM:** SSH keys only (`PasswordAuthentication no`), and in your
-cloud firewall allow port 22 only from addresses you use.
+**Harden the VM:** SSH keys only (`PasswordAuthentication no`), and if your
+own IP is stable, allow port 22 only from it in your cloud firewall. Either
+way, add **fail2ban** — a fresh public VM sees hundreds of SSH login attempts a
+day (the original saw 451 in 24 hours):
+
+```bash
+sudo apt-get install -y fail2ban
+sudo tee /etc/fail2ban/jail.d/sshd.local <<'EOF'
+[sshd]
+enabled = true
+backend = systemd
+# Ubuntu 24.04 names the unit ssh.service. The stock filter watches
+# sshd.service, which receives nothing there - it would never ban anyone.
+journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd
+maxretry = 5
+findtime = 10m
+bantime = 1h
+bantime.increment = true
+bantime.maxtime = 1w
+EOF
+sudo systemctl restart fail2ban
+sudo fail2ban-client status sshd     # "Total failed" should start climbing
+```
 
 ## Using it
 
