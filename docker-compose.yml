@@ -1,0 +1,26 @@
+# `docker compose up -d` runs the whole system:
+#   monitor - the hourly market check, alerts, trade management, reports
+#   bot     - the Telegram command bot (/status, /took, buttons, /chart ...)
+# Both share one data volume, and one lock file inside it, exactly like the VM.
+# Secrets come from monitor.env (never committed); settings from config.toml.
+services:
+  monitor:
+    build: .
+    command: ["python", "docker/hourly.py"]
+    env_file: monitor.env
+    volumes:
+      - data:/data
+      - ./config.toml:/app/config.toml:ro
+    restart: unless-stopped
+
+  bot:
+    build: .
+    command: ["python", "bot.py"]
+    env_file: monitor.env
+    volumes:
+      - data:/data
+      - ./config.toml:/app/config.toml:ro
+    restart: unless-stopped
+
+volumes:
+  data:

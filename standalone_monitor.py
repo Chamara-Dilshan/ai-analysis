@@ -57,6 +57,7 @@ import httpx
 
 import server
 import structure
+import config
 import dashboard
 import news
 import scorecard
@@ -116,17 +117,19 @@ from journal import (  # noqa: F401
 )
 
 HERE = Path(__file__).parent
-STATE_PATH = HERE / "monitor_state.json"
-POSITIONS_PATH = HERE / "positions.json"
-PAPER_PATH = HERE / "paper_trades.json"
+STATE_PATH = config.DATA_DIR / "monitor_state.json"
+POSITIONS_PATH = config.DATA_DIR / "positions.json"
+PAPER_PATH = config.DATA_DIR / "paper_trades.json"
 # Trades actually taken, logged through bot.py (/took, /closed).
-REAL_PATH = HERE / "real_trades.json"
+REAL_PATH = config.DATA_DIR / "real_trades.json"
+# /alert price levels, checked about once a minute by bot.py.
+PRICE_ALERTS_PATH = config.DATA_DIR / "price_alerts.json"
 # Shared by the hourly run, the CLI and bot.py. Each loads these JSON files,
 # changes them and writes them back; without one lock a /took arriving
 # mid-run would be overwritten by the run's own save a few seconds later.
-LOCK_PATH = HERE / "monitor.lock"
-LOG_PATH = HERE / "monitor_log.txt"
-ALERT_PATH = HERE / "latest_alert.txt"
+LOCK_PATH = config.DATA_DIR / "monitor.lock"
+LOG_PATH = config.DATA_DIR / "monitor_log.txt"
+ALERT_PATH = config.DATA_DIR / "latest_alert.txt"
 
 # Per-gate symbol lists, from out-of-sample backtests (backtest.py). Numbers
 # below are from the corrected harness; the original split was decided on
@@ -138,8 +141,8 @@ ALERT_PATH = HERE / "latest_alert.txt"
 #   reversal — negative on SOL and XRP in all THREE windows tested
 #     (2021-23, 2023-25, 2025-02->2026-09), so it does not run there.
 # A gate with no edge on a symbol is not diversification, it is noise.
-REVERSAL_SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT"]
-CONTINUATION_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"]
+REVERSAL_SYMBOLS = config.REVERSAL_SYMBOLS
+CONTINUATION_SYMBOLS = config.CONTINUATION_SYMBOLS
 SYMBOLS = list(dict.fromkeys(REVERSAL_SYMBOLS + CONTINUATION_SYMBOLS))
 
 # Crypto moves together. The day BTC breaks, the alt continuation gates fire
@@ -147,7 +150,7 @@ SYMBOLS = list(dict.fromkeys(REVERSAL_SYMBOLS + CONTINUATION_SYMBOLS))
 # risk at once. Cap concurrent open
 # setups; anything beyond it is logged, not alerted, so the paper record
 # still shows what the cap cost or saved.
-MAX_OPEN_POSITIONS = 2
+MAX_OPEN_POSITIONS = config.MAX_OPEN_POSITIONS
 
 # Optional dead-man's switch. Point this at a healthchecks.io (or similar)
 # ping URL and the service alerts YOU when the monitor stops checking in —
@@ -160,7 +163,7 @@ MAX_CONSECUTIVE_FAILURES = 3
 
 # One "still alive" message per day, so silence is never ambiguous: no
 # heartbeat means the monitor is down, not that the market is quiet.
-HEARTBEAT_HOUR_UTC = 6
+HEARTBEAT_HOUR_UTC = config.HEARTBEAT_HOUR_UTC
 
 # When running headless (CI, VPS cron) there is no console and no Windows
 # toast — echo the log to stdout so the run output is the record instead.
@@ -211,17 +214,40 @@ def paused_until(state: dict, now_utc: datetime):
     return until if until > now_utc else None
 
 
+def _write_json(path: Path, data) -> None:
+    """Write via a temp file and an atomic rename. write_text() empties the
+    file first, so a crash or full disk mid-write left a truncated journal."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_json(path: Path, default, critical: bool = True):
+    """Missing file -> default. A file that is not valid JSON is moved aside
+    as <name>.corrupt-<time>; for a journal (critical) the run then stops
+    loudly instead of carrying on with an empty list, because the next save
+    would make the loss permanent. Non-critical state starts fresh."""
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        aside = path.with_name(f"{path.name}.corrupt-{stamp}")
+        os.replace(path, aside)
+        log(f"(CORRUPT {path.name} moved to {aside.name})")
+        if critical:
+            raise RuntimeError(f"{path.name} was not valid JSON; kept as {aside.name}. "
+                               "Restore it from ~/backups before the next run.") from None
+        return default
+
+
 def load_state() -> dict:
-    if STATE_PATH.exists():
-        try:
-            return json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return {}
+    return _read_json(STATE_PATH, {}, critical=False)
 
 
 def save_state(state: dict) -> None:
-    STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    _write_json(STATE_PATH, state)
 
 
 def log(text: str) -> None:
@@ -316,6 +342,29 @@ def send_document(filename: str, content: bytes, caption: str = "") -> bool:
         return False
 
 
+def send_photo(filename: str, content: bytes, caption: str = "") -> bool:
+    """Send a PNG to the Telegram chat (/chart). Same contract as
+    send_telegram: True only if it arrived, and it never raises."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat_id:
+        return False
+    try:
+        resp = httpx.post(
+            f"https://api.telegram.org/bot{token}/sendPhoto",
+            data={"chat_id": chat_id, "caption": caption},
+            files={"photo": (filename, content, "image/png")},
+            timeout=30,
+        )
+        if resp.status_code != 200:
+            log(f"(telegram photo failed: HTTP {resp.status_code})")
+            return False
+        return True
+    except Exception as e:
+        log(f"(telegram photo failed: {type(e).__name__})")
+        return False
+
+
 def dashboard_file(now_utc: datetime) -> tuple:
     """(filename, bytes) of the dashboard built from the journals on disk."""
     html_text = dashboard.build_dashboard(load_paper(), load_real(), now_utc,
@@ -368,42 +417,35 @@ def show_toast(title: str, message: str) -> None:
 
 
 def load_paper() -> list:
-    if PAPER_PATH.exists():
-        try:
-            return json.loads(PAPER_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return []
+    return _read_json(PAPER_PATH, [])
 
 
 def save_paper(trades: list) -> None:
-    PAPER_PATH.write_text(json.dumps(trades, indent=2), encoding="utf-8")
+    _write_json(PAPER_PATH, trades)
+
+
+def load_price_alerts() -> list:
+    return _read_json(PRICE_ALERTS_PATH, [])
+
+
+def save_price_alerts(alerts: list) -> None:
+    _write_json(PRICE_ALERTS_PATH, alerts)
 
 
 def load_real() -> list:
-    if REAL_PATH.exists():
-        try:
-            return json.loads(REAL_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return []
+    return _read_json(REAL_PATH, [])
 
 
 def save_real(trades: list) -> None:
-    REAL_PATH.write_text(json.dumps(trades, indent=2), encoding="utf-8")
+    _write_json(REAL_PATH, trades)
 
 
 def load_positions() -> list:
-    if POSITIONS_PATH.exists():
-        try:
-            return json.loads(POSITIONS_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return []
+    return _read_json(POSITIONS_PATH, [])
 
 
 def save_positions(positions: list) -> None:
-    POSITIONS_PATH.write_text(json.dumps(positions, indent=2), encoding="utf-8")
+    _write_json(POSITIONS_PATH, positions)
 
 
 async def check_news_blackout(now_utc: datetime):
@@ -846,6 +888,20 @@ async def main() -> None:
             send_dashboard = True
         except Exception as e:
             log(f"(scorecard failed: {e!r})")
+
+    # The monthly report, for the month just finished: on the 1st, with the
+    # heartbeat.
+    month_key = now.strftime("%Y-%m")
+    if (now.day == 1 and now.hour == HEARTBEAT_HOUR_UTC
+            and state.get("last_monthly") != month_key):
+        try:
+            prev = (now.replace(day=1) - timedelta(days=1))
+            telegram_msgs.append(scorecard.monthly_report(paper, load_real(), prev.year, prev.month)
+                                 + "\n" + footer(now))
+            pending_alert_keys.append((state, "last_monthly", state.get("last_monthly")))
+            state["last_monthly"] = month_key
+        except Exception as e:
+            log(f"(monthly report failed: {e!r})")
 
     # One heartbeat a day. Without it, a dead monitor and a quiet market look
     # identical from the phone — which is exactly how 19 green-but-empty CI

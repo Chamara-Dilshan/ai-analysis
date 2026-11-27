@@ -159,16 +159,9 @@ def format_continuation_alert(symbol: str, setup: dict, now_utc: datetime) -> st
         f"Targets 1:2={m['plan_target_prices']['1:2']}  "
         f"1:3={m['plan_target_prices']['1:3']}\n"
         f"Approx liq {m['approx_liquidation_price']}  |  Fees ~{m['fees']['pct_of_risk']}% of risk\n\n"
-        f"Manage: breakeven stop at {breakeven} (1R), then trail behind each "
-        f"new 4H swing — the default, but NOT unconditional. On corrected "
-        f"out-of-sample data trailing beats a fixed 1:2 overall (+128R vs "
-        f"+49R across two windows) and that edge is almost entirely from "
-        f"TRENDING markets; in chop the fixed 1:2 actually won (+21R vs "
-        f"+13R). So if price has been chopping rather than trending, taking "
-        f"the full position at 1:2 is a reasonable call, not a mistake. "
-        f"Half off at 1:2 if you want something locked in early, rest "
-        f"trailed; or trail the whole position with no fixed TP at all. "
-        f"Decide now, don't wait until it's already in profit.\n"
+        f"Manage: stop to breakeven at {breakeven} (1R), half off at 1:2, trail the "
+        f"rest behind each new 4H swing. If price has been choppy, taking it all "
+        f"at 1:2 is fine too - decide now, not once it's in profit.\n"
         f"{warn}\n"
         f"Math only, NOT a recommendation. You decide.\n"
         f"{footer(now_utc)}"
@@ -220,6 +213,8 @@ HEADER_ICONS = (                    # first match wins: longer prefixes first
     ("MONITOR PROBLEM", "🚨"),
     ("Daily check-in", "💓"),
     ("WEEKLY SCORECARD", "📊"),
+    ("MONTHLY REPORT", "🗓️"),
+    ("PRICE ALERT", "🔔"),
 )
 
 LINE_ICONS = (                      # body lines, by how they start

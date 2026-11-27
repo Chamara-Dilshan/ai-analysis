@@ -16,11 +16,13 @@ dest="$HOME/backups"
 mkdir -p "$dest"
 
 files=()
-for f in paper_trades.json real_trades.json positions.json monitor_state.json; do
+for f in paper_trades.json real_trades.json positions.json monitor_state.json price_alerts.json; do
     [ -f "$f" ] && files+=("$f")
 done
 archive="$dest/monitor-$(date -u +%Y-%m-%d).tar.gz"
-tar -czf "$archive" "${files[@]}"
+# Under the same lock the monitor and bot take, so a journal is never
+# archived halfway through being rewritten.
+flock monitor.lock tar -czf "$archive" "${files[@]}"
 ls -1t "$dest"/monitor-*.tar.gz | tail -n +31 | xargs -r rm --
 echo "backup: $archive (${files[*]})"
 

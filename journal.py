@@ -44,10 +44,10 @@ def _time_stop_due(rec: dict, now_utc: datetime) -> bool:
 # which a portfolio replay showed cost money without reducing the drop: the
 # system's real risk is a slow bleed of ~$80-90 over months (worst tested
 # drawdowns -$78 to -$91 on $200), which no calendar limit ever sees.
-DRAWDOWN_REVIEW_USD = 60.0
+from config import DRAWDOWN_REVIEW_USD  # noqa: E402  (config.toml or default 60)
 
 
-DRAWDOWN_STOP_USD = 100.0
+from config import DRAWDOWN_STOP_USD  # noqa: E402  (config.toml or default 100)
 
 
 def record_paper_trade(symbol: str, setup: dict, now_utc: datetime,

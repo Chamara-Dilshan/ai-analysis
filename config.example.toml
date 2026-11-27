@@ -1,0 +1,23 @@
+# Copy to config.toml and edit. Every value here is the default, so a missing
+# file, a missing section or a missing line all mean "use the tested setup".
+# The strategy's tested rules (gates, fee cap, 2% strict, the 8-hour reversal
+# time stop, exits) are deliberately not settings - see config.py.
+
+[account]
+capital = 200        # USD in the futures account; position sizes scale from it
+risk_pct = 2         # % of capital risked per trade. Hard cap 2; you may go lower
+leverage = 5         # 1 to 5. Changes margin and liquidation price, never the risk
+
+[coins]
+# Reversal had no edge on SOL and XRP in three separate tests - add coins
+# only after testing them (Docs/06 shows how).
+reversal = ["BTCUSDT", "ETHUSDT", "BNBUSDT"]
+continuation = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"]
+
+[risk]
+max_open_positions = 2       # tested: 2 beat 1, 3 and unlimited (1 to 5)
+drawdown_review_usd = 60.0   # Telegram "review" line, below the record's high
+drawdown_stop_usd = 100.0    # Telegram "stop real money" line
+
+[schedule]
+heartbeat_hour_utc = 6       # daily check-in; Sunday scorecard and 1st-of-month report too

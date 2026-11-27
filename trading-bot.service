@@ -12,6 +12,19 @@ User=ubuntu
 ExecStart=/home/ubuntu/trading-analysis/run-bot.sh
 Restart=always
 RestartSec=10
+# Sandboxing: the bot reads Telegram and writes only its own folder. If a bug
+# ever let a message run code, it could not gain privileges (even through
+# sudo) or write anywhere else on the machine.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/trading-analysis
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+Environment=MPLCONFIGDIR=/tmp/matplotlib
 
 [Install]
 WantedBy=multi-user.target

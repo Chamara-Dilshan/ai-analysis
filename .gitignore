@@ -33,3 +33,9 @@ paper_trades.json
 
 # Coverage data
 .coverage
+
+# Local settings and data written by the system
+config.toml
+price_alerts.json
+*.tmp
+*.corrupt-*

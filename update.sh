@@ -18,17 +18,27 @@ repo=$(pwd)
 check=$(mktemp -d)
 trap 'git worktree remove --force "$check" 2>/dev/null || true; rm -rf "$check"' EXIT
 git worktree add -q --detach "$check" "$target"
-# The candidate's own requirements, so a dependency bump is tested too.
-./venv/bin/pip install -q -r "$check/requirements-dev.txt"
+# The candidate's own requirements, in an environment that is thrown away,
+# so a dependency bump is tested without touching the live venv.
+python3 -m venv "$check/.venv"
+"$check/.venv/bin/pip" install -q -r "$check/requirements-dev.txt"
 echo "--- testing $(git log --oneline -1 "$target") ---"
-if ! (cd "$check" && "$repo/venv/bin/python" -m pytest -q -p no:cacheprovider); then
+if ! (cd "$check" && .venv/bin/python -m pytest -q -p no:cacheprovider); then
     echo "!!! TESTS FAILED — not deploying. Still on $(git log --oneline -1 "$current")"
     exit 1
 fi
 
 git reset -q --hard "$target"
+./venv/bin/pip install -q -r requirements.txt     # only now, after the tests passed
 echo "--- now on $(git log --oneline -1) (was ${current:0:7}) ---"
 ./run-monitor.sh
+
+# Keep the installed service unit in step with the repo (it carries the
+# sandboxing settings), then restart so new code takes effect.
+if systemctl list-unit-files trading-bot.service >/dev/null 2>&1         && ! cmp -s trading-bot.service /etc/systemd/system/trading-bot.service; then
+    sudo cp trading-bot.service /etc/systemd/system/trading-bot.service
+    sudo systemctl daemon-reload && echo "--- trading-bot.service updated ---"
+fi
 
 # The Telegram bot is a long-running service, so new code only takes effect
 # once it restarts. Skipped where the service is not installed.

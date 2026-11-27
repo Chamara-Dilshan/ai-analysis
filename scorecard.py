@@ -123,6 +123,54 @@ def _r(trades):
     return sum(t.get("r", 0) for t in trades)
 
 
+def monthly_report(paper: list, real: list, year: int, month: int) -> str:
+    """One-page summary of a calendar month (UTC), by close date: the
+    system's paper record and the trades actually taken."""
+    import calendar
+    label = f"{calendar.month_name[month]} {year}"
+    prefix = f"{year:04d}-{month:02d}"
+
+    def in_month(trades):
+        return sorted((t for t in _resolved(trades) if str(t.get("closed", "")).startswith(prefix)),
+                      key=lambda t: t["closed"])
+
+    def usd(t):
+        return t["usd"] if "usd" in t else t.get("r", 0) * 200 * t.get("risk_pct_used", 2.0) / 100
+
+    def block(name, trades):
+        if not trades:
+            return [f"{name}: no closed trades."]
+        wins = sum(1 for t in trades if t["status"] == "win")
+        total_usd = sum(usd(t) for t in trades)
+        eq = peak = dd = 0.0
+        for t in trades:
+            eq += usd(t)
+            peak = max(peak, eq)
+            dd = min(dd, eq - peak)
+        best = max(trades, key=lambda t: t.get("r", 0))
+        worst = min(trades, key=lambda t: t.get("r", 0))
+        return [f"{name}: {len(trades)} trades, {wins} wins ({100 * wins / len(trades):.0f}%), "
+                f"{_r(trades):+.2f}R ({'+' if total_usd >= 0 else '-'}${abs(total_usd):.2f}).",
+                f"  Best: {best['symbol'].replace('USDT', '')} {best.get('r', 0):+.2f}R · "
+                f"worst: {worst['symbol'].replace('USDT', '')} {worst.get('r', 0):+.2f}R · "
+                f"deepest dip in the month: ${-dd:.2f}"]
+
+    p, r = in_month(paper), in_month(real)
+    lines = [f"MONTHLY REPORT - {label}", ""]
+    lines += block("System (paper)", p)
+    lines += block("You (real, before fees)", r)
+    if p:
+        modes = {}
+        for t in p:
+            modes.setdefault(t.get("mode", "reversal"), []).append(t)
+        lines.append("By setup: " + ", ".join(
+            f"{k} {len(v)} trades {_r(v):+.1f}R" for k, v in sorted(modes.items())))
+        timed = sum(1 for t in p if t.get("exit_reason") == "time_stop")
+        if timed:
+            lines.append(f"Time stops: {timed} reversal trade(s) closed at 8h.")
+    return "\n".join(lines)
+
+
 def weekly_scorecard(paper: list, real: list, drawdown_usd: float,
                      now: datetime, sequences: list = None) -> str:
     sequences = sequences if sequences is not None else load_reference()

@@ -139,7 +139,7 @@ def test_closed_with_nothing_open(files):
 
 
 def test_a_bad_price_gets_a_reply_not_a_crash(files):
-    assert "Couldn't read a price" in bot.handle("/closed ETH abc", NOW)
+    assert "Couldn't read that" in bot.handle("/closed ETH abc", NOW)
 
 
 # --------------------------------------------------------------------------- #

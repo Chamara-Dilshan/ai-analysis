@@ -30,7 +30,11 @@ silent production bugs fixed with tests that fail on the old code. **→ [Read t
   trades actually taken, logged from Telegram.
 - **A weekly scorecard** that compares the live record with the 5–95% range of every run of the same number of
   consecutive backtest trades, plus a stop rule that was decided in advance.
-- **A Telegram bot**: `/status`, `/took`, `/closed`, `/pause`, `/scorecard`, `/dashboard`.
+- **A Telegram bot** with one-tap **✅ Took it / ❌ Skipped / 📝 Log exit** buttons, plus `/status`, `/positions`
+  (live P&L), `/chart BTC` (zones and trade levels as an image), `/alert BTC 62000` (price alerts), `/scorecard`,
+  `/month`, `/dashboard`, `/pause`.
+- **One settings file** (`config.toml`) for capital, risk, leverage, coins and limits; the tested strategy rules
+  are deliberately not settings.
 - **An MCP server** with 14 market-data and analysis tools for Claude Desktop (structure, funding, open interest,
   order book, position sizing, session clock, economic calendar).
 
@@ -56,7 +60,7 @@ flowchart TB
 | Runs where | What |
 |---|---|
 | Oracle Cloud VM (Mumbai) | `cron` hourly monitor, `systemd` Telegram bot, daily backups, daily public dashboard |
-| GitHub Actions | lint + 280 tests on every push |
+| GitHub Actions | lint + 338 tests on every push |
 | `update.sh` on the VM | tests the new commit in a throwaway worktree and only deploys it if every test passes |
 
 Why Mumbai: Binance refuses US IP addresses (HTTP 451), and GitHub's runners are in the US. The tests mock
@@ -112,16 +116,24 @@ Took it? Reply /took ETHUSDT
 | `journal.py` | Paper trades, the drawdown rule, position management |
 | `standalone_monitor.py` | The hourly run: state, file locking, Telegram, CLI |
 | `bot.py` | The Telegram command bot (long-polling service) |
-| `scorecard.py`, `dashboard.py` | Weekly scorecard and the HTML dashboard |
+| `scorecard.py`, `dashboard.py` | Weekly scorecard, monthly report and the HTML dashboard |
+| `chart.py` | The `/chart` image (matplotlib) |
+| `config.py`, `config.example.toml` | Settings, with validation and safe defaults |
 | `backtest.py` | Walk-forward replay of the live gates on Binance history |
 | `update.sh`, `backup.sh`, `publish-dashboard.sh`, `run-*.sh`, `trading-bot.service` | Deploy, backup, publishing and service scripts for the VM |
+| `Dockerfile`, `docker-compose.yml` | Run the monitor and bot anywhere with `docker compose up -d` |
 | `Docs/` | Trading plan, the pre-registered test, the case study |
 
 ## Running it
 
+**Your own copy:** follow [Docs/SETUP.md](Docs/SETUP.md) (Telegram bot in 2 minutes, then `docker compose up -d`
+or a Linux VM).
+
+**Development:**
+
 ```bash
 python -m venv venv && venv/bin/pip install -r requirements-dev.txt
-venv/bin/python -m pytest -q          # 280 tests, Binance mocked
+venv/bin/python -m pytest -q          # 338 tests, Binance mocked
 venv/bin/ruff check .
 venv/bin/python backtest.py --mode continuation --exit trailing --start 2023-01-01 --end 2025-02-01
 venv/bin/python standalone_monitor.py # one hourly check (needs Binance access from a non-US IP)
@@ -131,8 +143,8 @@ Telegram alerts need `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `monitor.env
 stores the token without echoing it). The MCP server setup for Claude Desktop is in
 [Docs/mcp_server_setup.si.md](Docs/mcp_server_setup.si.md) (Sinhala).
 
-**Stack:** Python 3.12, httpx, FastMCP, pytest + respx, ruff, GitHub Actions, Oracle Cloud (Ubuntu, cron, systemd),
-Telegram Bot API.
+**Stack:** Python 3.12, httpx, FastMCP, matplotlib, pytest + respx, ruff, Docker, GitHub Actions, Oracle Cloud
+(Ubuntu, cron, sandboxed systemd), Telegram Bot API.
 
 ## License
 

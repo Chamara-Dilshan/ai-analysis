@@ -13,11 +13,13 @@ cd "$(dirname "$0")"
 site="$HOME/dashboard-site"
 key="$HOME/.ssh/dashboard_deploy"
 remote="${DASHBOARD_REMOTE:-git@github.com:Chamara-Dilshan/ai-analysis-dashboard.git}"
-export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+# GitHub's host key must already be in ~/.ssh/known_hosts (checked against
+# api.github.com/meta when set up): never trust a new key on first use.
+export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
 
 rm -rf "$site"
 mkdir -p "$site"
-./venv/bin/python -c "import standalone_monitor as m; m.write_public_dashboard('$site/index.html')"
+./venv/bin/python -c "import sys, standalone_monitor as m; m.write_public_dashboard(sys.argv[1])" "$site/index.html"
 touch "$site/.nojekyll"      # serve the file as-is, no Jekyll processing
 
 cd "$site"

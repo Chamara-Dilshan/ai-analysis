@@ -152,7 +152,7 @@ def _recent_rows(paper, real, limit=15, public=False):
         r = t.get("r", 0)
         rows.append(f"<tr><td>{html.escape(t.get('closed', '')[:10])}</td><td>{kind}</td>"
                     f"<td>{html.escape(t['symbol'].replace('USDT', ''))}</td>"
-                    f"<td>{html.escape(t.get('mode', ''))}</td><td>{t['direction']}</td>"
+                    f"<td>{html.escape(t.get('mode', ''))}</td><td>{html.escape(t['direction'])}</td>"
                     f"<td class='num {'pos' if r > 0 else 'neg'}'>{r:+.2f}R</td>"
                     f"<td>{html.escape(note)}</td></tr>")
     return "".join(rows) or "<tr><td colspan='7'>No closed trades yet.</td></tr>"

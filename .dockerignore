@@ -1,0 +1,17 @@
+.git
+venv
+.venv
+__pycache__
+.pytest_cache
+.coverage
+*.pyc
+monitor.env
+config.toml
+*.json
+!scorecard_reference.json
+*.log
+monitor_log.txt
+latest_alert.txt
+monitor.lock
+*.tmp
+Docs/images

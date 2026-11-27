@@ -26,7 +26,7 @@ TRIGGER_MAX_AGE = timedelta(hours=12)
 
 
 # Capital plan — must match risk.py's defaults and the MCP server.
-CAPITAL, RISK_PCT, LEVERAGE = 200, 2, 5
+from config import CAPITAL, LEVERAGE, RISK_PCT  # noqa: E402,F401  (config.toml or defaults)
 
 
 # Round-trip fees as a percent of the $4 risk. A very tight stop can make the

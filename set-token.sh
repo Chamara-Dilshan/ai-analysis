@@ -11,7 +11,8 @@ echo
 [ -n "${TOKEN:-}" ] || { echo "Nothing entered. Aborted."; exit 1; }
 
 echo "Checking the token with Telegram..."
-BOT=$(curl -s --max-time 15 "https://api.telegram.org/bot${TOKEN}/getMe" \
+# URL (with the token) on stdin, never argv: argv is visible in `ps`.
+BOT=$(printf 'url = "https://api.telegram.org/bot%s/getMe"\n' "$TOKEN" | curl -s --max-time 15 -K - \
       | grep -o '"username":"[^"]*"' | head -1 | cut -d'"' -f4 || true)
 if [ -z "$BOT" ]; then
   echo "Telegram rejected that token. Nothing was saved."
