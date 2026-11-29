@@ -108,11 +108,73 @@ def test_skipped_is_recorded_without_a_real_trade(files):
     assert read("real_trades.json") is None
 
 
-def test_took_on_an_alert_that_already_closed_explains_instead(files):
+def _eth_stopped():
+    """The real 2026-11-29 ETH continuation short: stopped five hours in, and
+    the trader tapped 'I took it' two and a half hours after that."""
+    opened = datetime(2026, 11, 29, 9, 7, 4, tzinfo=timezone.utc)
+    return {"symbol": "ETHUSDT", "mode": "continuation", "direction": "short",
+            "entry": 1624.29, "stop": 1647.74, "target": 1577.39, "fee_pct": 6.9,
+            "risk_pct_used": 2, "opened": opened.isoformat(), "status": "loss",
+            "current_stop": 1647.74, "r": -1.069,
+            "closed": datetime(2026, 11, 29, 14, 7, 4, tzinfo=timezone.utc).isoformat()}, opened
+
+
+LATE = datetime(2026, 11, 29, 16, 30, tzinfo=timezone.utc)
+
+
+def test_took_after_the_alert_closed_records_it_taken_and_closed(files):
     write, read = files
-    write("paper_trades.json", [_alert(status="win")])
+    alert, opened = _eth_stopped()
+    write("paper_trades.json", [alert])
+    reply, label = bot.handle_button(f"t|ETHUSDT|{int(opened.timestamp())}", LATE)
+    assert label == "✅ Took it"
+    assert reply.startswith("Logged: ETHUSDT SHORT 1624.29 -> 1647.74 = -1.00R (-$4.00 before fees)")
+    assert "29 Nov 14:07 UTC / 19:37 SL" in reply
+    t = read("real_trades.json")[0]
+    assert (t["status"], t["exit"], t["r"], t["usd"]) == ("loss", 1647.74, -1.0, -4.0)
+    assert t["opened"] == alert["opened"] and t["closed"] == alert["closed"]
+    assert read("paper_trades.json")[0]["decision"] == "taken"
+    assert read("positions.json") is None          # nothing left to manage
+    # A second tap changes nothing.
+    assert bot.handle_button(f"t|ETHUSDT|{int(opened.timestamp())}", LATE)[0] == \
+        "Already recorded as taken."
+    assert len(read("real_trades.json")) == 1
+
+
+def test_late_took_on_a_winner_uses_the_target(files):
+    write, read = files
+    a = dict(_alert(status="win"), r=1.93, fee_pct=7.0,
+             closed=(NOW + timedelta(hours=8)).isoformat())
+    write("paper_trades.json", [a])
+    reply, _ = bot.handle_button(f"t|{_ref()}", NOW + timedelta(hours=9))
+    t = read("real_trades.json")[0]
+    assert t["status"] == "win" and t["r"] == pytest.approx(2.0) and t["exit"] == pytest.approx(57611.72)
+
+
+def test_a_closed_trade_can_be_corrected_for_three_days(files):
+    write, read = files
+    alert, opened = _eth_stopped()
+    write("paper_trades.json", [alert])
+    bot.handle_button(f"t|ETHUSDT|{int(opened.timestamp())}", LATE)
+    out = bot.handle("/fill ETH 1620", LATE)
+    # Exit still at the stop, so still -1R from the corrected entry.
+    assert out.startswith("Entry corrected: ETHUSDT 1624.29 -> 1620.0. Now 1620.0 -> 1647.74 = -1.00R")
+    out = bot.handle("/closed ETH 1650", LATE)
+    assert out.startswith("Exit corrected: ETHUSDT 1647.74 -> 1650.0")
+    t = read("real_trades.json")[0]
+    assert (t["entry"], t["exit"], t["status"]) == (1620.0, 1650.0, "loss")
+    assert t["r"] == pytest.approx(-(1650 - 1620) / (1647.74 - 1620), abs=1e-3)
+    # Too late to correct, and the one-tap exit button never overwrites.
+    assert bot.handle("/closed ETH 1640", LATE + timedelta(days=4)).startswith("No open ETHUSDT")
+    assert bot.handle_button("x|ETHUSDT|1600", LATE)[1] is None
+    assert read("real_trades.json")[0]["exit"] == 1650.0
+
+
+def test_late_took_without_a_recorded_result_explains(files):
+    write, read = files
+    write("paper_trades.json", [_alert(status="win")])            # no r / closed
     reply, label = bot.handle_button(f"t|{_ref()}", NOW)
-    assert "already closed" in reply and label is None
+    assert "already closed" in reply and "YOUR_ENTRY" in reply and label is None
     assert read("real_trades.json") is None
 
 

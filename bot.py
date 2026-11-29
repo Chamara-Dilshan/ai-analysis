@@ -6,8 +6,9 @@ monitor.env; every other sender is ignored.
     /status                     monitor health, open trades, records, drawdown
     /took SYM [ENTRY]           log the alerted setup on SYM as a real trade
     /took SYM long|short ENTRY STOP [reversal|continuation]   log any trade
-    /fill SYM PRICE             correct an open trade's entry to the real fill
-    /closed SYM PRICE           log your exit; use the average if you scaled out
+    /fill SYM PRICE             correct a trade's entry to the real fill
+    /closed SYM PRICE           log your exit (average if you scaled out); with
+                                nothing open, corrects the last exit (3 days)
     /scorecard                  the weekly scorecard, on demand
     /dashboard                  charts of both records, sent as an HTML file
     /pause [HOURS]              hold back setup alerts (default 24h)
@@ -45,8 +46,8 @@ HELP = (
     "/took ETH - log the alerted ETH setup as a real trade\n"
     "/took ETH 2531.5 - same, at your actual fill price\n"
     "/took ETH short 2531.5 2576.4 - log a trade with no alert\n"
-    "/fill ETH 2531.5 - correct an open trade's entry to your real fill\n"
-    "/closed ETH 2463 - log your exit (average price if you scaled out)\n"
+    "/fill ETH 2531.5 - correct a trade's entry to your real fill\n"
+    "/closed ETH 2463 - log your exit (average if you scaled out), or fix the last one\n"
     "/scorecard - the weekly scorecard, now\n"
     "/dashboard - charts of both records, as a file\n"
     "/positions - your open trades with live profit/loss\n"
@@ -61,7 +62,7 @@ HELP = (
 
 COMMANDS = [("status", "Monitor health, open trades, records"),
             ("took", "Log a trade you took: /took ETH [fill price]"),
-            ("fill", "Correct an open trade's entry: /fill ETH 2531.5"),
+            ("fill", "Correct a trade's entry: /fill ETH 2531.5"),
             ("closed", "Log your exit: /closed ETH 2463"),
             ("scorecard", "Live record vs backtests, fills, skipped alerts"),
             ("dashboard", "Charts of both records, as a file"),
@@ -263,23 +264,101 @@ def _log_trade(sym, direction, entry, stop, mode, alert_entry, risk_pct, source,
             f"When you exit: /closed {sym.replace('USDT', '')} PRICE")
 
 
-def cmd_closed(args: list, now: datetime) -> str:
+SL_OFFSET = timedelta(hours=5, minutes=30)
+CORRECTABLE_FOR = timedelta(days=3)   # how long a closed trade's prices can still be fixed
+
+
+def _when(iso: str) -> str:
+    """'29 Nov 14:07 UTC / 19:37 SL' for a journal timestamp."""
+    try:
+        t = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return "earlier"
+    return f"{t:%d %b %H:%M} UTC / {(t + SL_OFFSET):%H:%M} SL"
+
+
+def _score(t: dict) -> None:
+    """Set r / usd / status of a closed real trade from its entry, stop and
+    exit. Before fees, like everything in the real journal."""
+    long = t["direction"] == "long"
+    risk_dist = abs(t["entry"] - t["stop"])
+    r = ((t["exit"] - t["entry"]) if long else (t["entry"] - t["exit"])) / risk_dist
+    usd = r * mon.CAPITAL * t["risk_pct"] / 100
+    t.update(status="win" if r > 0 else "loss", r=round(r, 3), usd=round(usd, 2))
+
+
+def _recent_closed(real: list, sym: str, now: datetime):
+    """The latest closed real trade on `sym`, if it closed recently enough to
+    still be corrected with /fill or /closed."""
+    done = [t for t in real if t["symbol"] == sym and t.get("status") in ("win", "loss")]
+    t = max(done, key=lambda x: x.get("closed", ""), default=None)
+    try:
+        if t and now - datetime.fromisoformat(t["closed"]) <= CORRECTABLE_FOR:
+            return t
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def _log_closed_alert(sym: str, alert: dict):
+    """'I took it' tapped after the alert's trade had already closed. Record
+    the real trade as taken and closed at the paper record's exit (its R is
+    net of the estimated fee; the real journal is before fees, so add it
+    back). None if the paper trade lacks what that needs."""
+    risk = abs(alert["entry"] - alert["stop"])
+    if risk <= 0 or alert.get("r") is None or not alert.get("closed"):
+        return None
+    real = mon.load_real()
+    if any(t["symbol"] == sym and t.get("opened") == alert.get("opened") for t in real):
+        return f"That {sym} trade is already in your real journal."
+    gross_r = alert["r"] + (alert.get("fee_pct") or 0) / 100
+    long = alert["direction"] == "long"
+    exit_px = alert["entry"] + gross_r * risk if long else alert["entry"] - gross_r * risk
+    t = {"symbol": sym, "direction": alert["direction"], "mode": alert.get("mode", "reversal"),
+         "entry": alert["entry"], "alert_entry": alert["entry"], "stop": alert["stop"],
+         "risk_pct": alert.get("risk_pct_used", mon.RISK_PCT), "source": "alert-late",
+         "opened": alert["opened"], "exit": float(f"{exit_px:.6g}"), "closed": alert["closed"]}
+    _score(t)
+    real.append(t)
+    mon.save_real(real)
+    coin = sym.replace("USDT", "")
+    money = f"{'+' if t['usd'] >= 0 else '-'}${abs(t['usd']):.2f}"
+    return (f"Logged: {sym} {t['direction'].upper()} {t['entry']} -> {t['exit']} = "
+            f"{t['r']:+.2f}R ({money} before fees).\n"
+            f"It had already closed ({_when(alert['closed'])}) before you tapped, so it is "
+            f"recorded as taken and closed, at the alert's prices.\n"
+            f"Different prices? /fill {coin} YOUR_ENTRY  or  /closed {coin} YOUR_EXIT\n"
+            f"{real_summary(real)}")
+
+
+def cmd_closed(args: list, now: datetime, correct: bool = True) -> str:
+    """Close the open real trade on a coin at your exit price. With nothing
+    open, it corrects the exit of the last trade closed in the past 3 days
+    (correct=False for the one-tap button, which must never overwrite an exit
+    you typed)."""
     if len(args) != 2:
         return "Usage: /closed ETH 2463  (your exit price; the average if you scaled out)"
     sym, exit_price = symbol_of(args[0]), price_of(args[1])
     real = mon.load_real()
     opens = [t for t in real if t["symbol"] == sym and t.get("status") == "open"]
     if not opens:
-        others = ", ".join(t["symbol"] for t in real if t.get("status") == "open") or "none"
-        return f"No open {sym} trade logged. Open ones: {others}."
+        t = _recent_closed(real, sym, now) if correct else None
+        if t is None:
+            others = ", ".join(t["symbol"] for t in real if t.get("status") == "open") or "none"
+            return f"No open {sym} trade logged. Open ones: {others}."
+        # Already closed: this corrects its exit price.
+        old = t["exit"]
+        t["exit"] = exit_price
+        _score(t)
+        mon.save_real(real)
+        money = f"{'+' if t['usd'] >= 0 else '-'}${abs(t['usd']):.2f}"
+        return (f"Exit corrected: {sym} {old} -> {exit_price}. Now {t['entry']} -> {exit_price} = "
+                f"{t['r']:+.2f}R ({money} before fees).\n{real_summary(real)}")
     t = max(opens, key=lambda x: x["opened"])
 
-    long = t["direction"] == "long"
-    risk_dist = abs(t["entry"] - t["stop"])
-    r = ((exit_price - t["entry"]) if long else (t["entry"] - exit_price)) / risk_dist
-    usd = r * mon.CAPITAL * t["risk_pct"] / 100
-    t.update(status="win" if r > 0 else "loss", exit=exit_price,
-             r=round(r, 3), usd=round(usd, 2), closed=now.isoformat())
+    t.update(exit=exit_price, closed=now.isoformat())
+    _score(t)
+    r, usd = t["r"], t["usd"]
 
     positions = mon.load_positions()
     mon.save_positions([p for p in positions if p["symbol"] != sym])
@@ -291,19 +370,28 @@ def cmd_closed(args: list, now: datetime) -> str:
 
 
 def cmd_fill(args: list, now: datetime) -> str:
-    """Correct the entry of an open real trade to the actual fill, e.g. after
-    tapping 'I took it' (which logs the alert's price)."""
+    """Correct the entry of a real trade to the actual fill, e.g. after
+    tapping 'I took it' (which logs the alert's price). Works on the open
+    trade, or with none open on the last one closed in the past 3 days."""
     if len(args) != 2:
         return "Usage: /fill BTC 59310  (your actual entry price)"
     sym, fill = symbol_of(args[0]), price_of(args[1])
     real = mon.load_real()
     opens = [t for t in real if t["symbol"] == sym and t.get("status") == "open"]
-    if not opens:
-        return f"No open {sym} trade logged to correct."
-    t = max(opens, key=lambda x: x["opened"])
+    t = max(opens, key=lambda x: x["opened"]) if opens else _recent_closed(real, sym, now)
+    if t is None:
+        return f"No open or recently closed {sym} trade logged to correct."
     if (t["direction"] == "long" and t["stop"] >= fill) or \
             (t["direction"] == "short" and t["stop"] <= fill):
         return f"A fill of {fill} is past the stop {t['stop']} - not changed."
+    if not opens:
+        old = t["entry"]
+        t["entry"] = fill
+        _score(t)
+        mon.save_real(real)
+        money = f"{'+' if t['usd'] >= 0 else '-'}${abs(t['usd']):.2f}"
+        return (f"Entry corrected: {sym} {old} -> {fill}. Now {fill} -> {t['exit']} = "
+                f"{t['r']:+.2f}R ({money} before fees).\n{real_summary(real)}")
     old = t["entry"]
     t["entry"] = fill
     positions = mon.load_positions()
@@ -347,7 +435,7 @@ def handle_button(data: str, now: datetime = None) -> tuple:
     try:
         with mon.state_lock():
             if kind == "x":
-                reply = cmd_closed([sym, arg], now)
+                reply = cmd_closed([sym, arg], now, correct=False)
                 return reply, ("📝 Exit logged" if reply.startswith("Closed:") else None)
 
             paper = mon.load_paper()
@@ -364,9 +452,18 @@ def handle_button(data: str, now: datetime = None) -> tuple:
                         f"so the scorecard can compare taken vs skipped."), "❌ Skipped"
 
             if alert.get("status") != "open":
-                return (f"That {sym} alert already closed ({alert.get('status')}). "
-                        f"If you did take it, log it by hand: /took {sym.replace('USDT', '')} "
-                        f"{alert['direction']} ENTRY {alert['stop']}  then /closed."), None
+                # Tapped after the trade had already run to its stop or
+                # target: record it as taken AND closed, at the exit the
+                # paper record used, instead of refusing.
+                reply = _log_closed_alert(sym, alert)
+                if reply is None:
+                    return (f"That {sym} alert already closed. Log it by hand: /took "
+                            f"{sym.replace('USDT', '')} {alert['direction']} YOUR_ENTRY "
+                            f"{alert['stop']}  then /closed {sym.replace('USDT', '')} "
+                            f"YOUR_EXIT"), None
+                alert["decision"] = "taken"
+                mon.save_paper(paper)
+                return reply, "✅ Took it"
             reply = _log_trade(sym, alert["direction"], alert["entry"], alert["stop"],
                                alert.get("mode", "reversal"), alert["entry"],
                                alert.get("risk_pct_used", mon.RISK_PCT), "alert", now)
