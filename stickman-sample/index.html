@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stickman Sample</title>
+<style>
+  html,body{margin:0;background:#1b1a18;color:#eee;font-family:system-ui,sans-serif}
+  .wrap{max-width:960px;margin:0 auto;padding:16px}
+  canvas{width:100%;height:auto;display:block;border-radius:8px;background:#ebe7e1}
+  .bar{display:flex;gap:12px;align-items:center;margin-top:10px}
+  input[type=range]{flex:1}
+  button{padding:6px 14px;border:0;border-radius:6px;background:#d7372c;color:#fff;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="c" width="960" height="540"></canvas>
+  <div class="bar">
+    <button id="play">Pause</button>
+    <input id="scrub" type="range" min="0" max="10" step="0.01" value="0">
+    <span id="time">0.0s</span>
+  </div>
+</div>
+<script>
+// ---------- 1. Keyframe track with smoothstep easing (same idea as keyState) ----------
+const smooth = x => x * x * (3 - 2 * x);
+function track(keys, t) {            // keys: [[time, value], ...]
+  if (t <= keys[0][0]) return keys[0][1];
+  const last = keys[keys.length - 1];
+  if (t >= last[0]) return last[1];
+  const i = keys.findIndex(k => k[0] > t), a = keys[i - 1], b = keys[i];
+  return a[1] + (b[1] - a[1]) * smooth((t - a[0]) / (b[0] - a[0]));
+}
+
+// ---------- 2. Two-bone analytic IK ----------
+function ik(a, b, A, B, side = 1) {
+  let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+  d = Math.min(Math.max(d, Math.abs(A - B) + 0.001), A + B - 0.001);   // clamp to reach
+  const q = (A * A - B * B + d * d) / (2 * d), h = Math.sqrt(Math.max(0, A * A - q * q));
+  const u = dx / Math.hypot(dx, dy), v = dy / Math.hypot(dx, dy);
+  const end = { x: a.x + u * d, y: a.y + v * d };
+  return [a, { x: a.x + q * u - h * v * side, y: a.y + q * v + h * u * side }, end];
+}
+
+// ---------- 3. Rig dimensions (CrazyMei-style neutral model, scaled) ----------
+const S = 0.9, HEAD = 60 * S, ARM = [86 * S, 84 * S], LEG = [80 * S, 80 * S];
+const TRUNK = 130 * S, GROUND = 450;
+
+// ---------- 4. Animation script (keyframes) ----------
+const DUR = 10;
+const K = {
+  x:      [[0, -120], [3, 330], [10, 330]],              // walk in, then stand
+  walk:   [[0, 1], [2.8, 1], [3.3, 0], [10, 0]],         // gait weight
+  waveR:  [[0, 0], [3.4, 0], [3.9, 1], [5.6, 1], [6.1, 0], [10, 0]],
+  pointL: [[0, 0], [6.4, 0], [6.9, 1], [9, 1], [9.6, 0]],
+  jump:   [[0, 0], [7.2, 0], [7.35, 1], [7.7, 0], [10, 0]],
+  lean:   [[0, 0.06], [3, 0.06], [3.4, 0], [7.2, -0.08], [7.8, 0], [10, 0]],
+  arrow:  [[0, 0], [6.6, 0], [7.8, 1]],                  // stroke reveal progress
+};
+// Expression "sprite sheet": picked by time, like a pose frame
+const FACES = [[0, 'neutral'], [3.7, 'grin'], [6.1, 'neutral'], [7.2, 'shocked'], [8.6, 'think']];
+const faceAt = t => FACES.filter(f => f[0] <= t).pop()[1];
+// Captions aligned to "spoken words"
+const CAPS = [
+  [0.2, 3.2, 'A stickman walks in…'],
+  [3.4, 6.0, 'Hello! (arm follows an IK target)'],
+  [6.3, 7.1, 'Wait, what is that?'],
+  [7.2, 8.6, 'Whoa!! (shocked face + jump)'],
+  [8.6, 10, 'Hmm… (thinking)'],
+];
+
+// ---------- 5. Drawing ----------
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const INK = '#1e1c1a', RED = '#d7372c';
+
+function limb(pts) {
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+  pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y)); ctx.stroke();
+}
+
+function drawFace(c, kind) {
+  const e = 7 * S;
+  ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineWidth = 6 * S;
+  const eye = (x, y, r = e) => { ctx.beginPath(); ctx.arc(c.x + x, c.y + y, r, 0, 7); ctx.fill(); };
+  if (kind === 'shocked') {
+    ctx.lineWidth = 4 * S; ctx.fillStyle = '#fff';
+    [-22, 22].forEach(x => { ctx.beginPath(); ctx.arc(c.x + x * S, c.y - 8 * S, 13 * S, 0, 7); ctx.fill(); ctx.stroke(); });
+    ctx.fillStyle = INK; [-22, 22].forEach(x => eye(x * S, -8 * S, 4 * S));
+    ctx.beginPath(); ctx.ellipse(c.x, c.y + 30 * S, 9 * S, 14 * S, 0, 0, 7); ctx.stroke();
+  } else if (kind === 'grin') {
+    eye(-22 * S, -8 * S); eye(22 * S, -8 * S);
+    ctx.beginPath(); ctx.arc(c.x, c.y + 8 * S, 28 * S, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  } else if (kind === 'think') {
+    eye(-22 * S, -8 * S); eye(22 * S, -8 * S);
+    ctx.beginPath(); ctx.moveTo(c.x - 18 * S, c.y + 30 * S); ctx.lineTo(c.x + 14 * S, c.y + 24 * S); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(c.x + 10 * S, c.y - 26 * S); ctx.lineTo(c.x + 34 * S, c.y - 32 * S); ctx.stroke();
+  } else {
+    eye(-22 * S, -8 * S); eye(22 * S, -8 * S);
+    ctx.beginPath(); ctx.moveTo(c.x - 16 * S, c.y + 28 * S); ctx.lineTo(c.x + 16 * S, c.y + 28 * S); ctx.stroke();
+  }
+}
+
+// polyline reveal (the "being drawn" effect): draw only `progress` of total length
+function revealed(points, progress) {
+  const lens = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
+  let left = lens.reduce((a, b) => a + b, 0) * progress; const out = [points[0]];
+  for (let i = 0; i < lens.length && left > 0; i++) {
+    const f = Math.min(1, left / lens[i]);
+    out.push({ x: points[i].x + (points[i + 1].x - points[i].x) * f, y: points[i].y + (points[i + 1].y - points[i].y) * f });
+    left -= lens[i];
+  }
+  return out;
+}
+
+function frame(t) {
+  ctx.clearRect(0, 0, 960, 540);
+  ctx.fillStyle = '#ebe7e1'; ctx.fillRect(0, 0, 960, 540);
+  // ground
+  ctx.strokeStyle = '#858079'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(40, GROUND); ctx.lineTo(920, GROUND); ctx.stroke();
+
+  const x = track(K.x, t), walk = track(K.walk, t), lean = track(K.lean, t);
+  const jump = Math.sin(track(K.jump, t) * Math.PI) * 70 * (t > 7.2 && t < 7.8 ? 1 : 0);
+  const ph = t * 7;                                      // gait phase
+  const bob = Math.abs(Math.sin(ph)) * 6 * walk;
+  const legLen = LEG[0] + LEG[1];
+  const hip = { x, y: GROUND - legLen * 0.97 + bob - jump };
+  const rot = (p, o, a) => ({ x: o.x + Math.cos(a) * (p.x - o.x) - Math.sin(a) * (p.y - o.y), y: o.y + Math.sin(a) * (p.x - o.x) + Math.cos(a) * (p.y - o.y) });
+  const up = p => rot({ x: hip.x + p.x, y: hip.y + p.y }, hip, lean);
+  const neck = up({ x: 0, y: -TRUNK }), shoulder = up({ x: 0, y: -TRUNK + 15 * S });
+  const head = up({ x: 0, y: -TRUNK - HEAD - 5 * S });
+
+  // Legs: IK to foot targets (gait when walking, planted when standing, tucked in jump)
+  const foot = side => {
+    const s = side, p = ph + (s > 0 ? 0 : Math.PI);
+    const gx = Math.sin(p) * 55 * walk, lift = Math.max(0, Math.cos(p)) * 28 * walk;
+    const tuck = jump > 1 ? 40 : 0;
+    return { x: hip.x + s * 18 * S * (1 - walk) + gx, y: GROUND - lift - tuck * (1 + 0.5 * s) };
+  };
+  // Arms: swing when walking, IK targets for wave / point
+  const waveW = track(K.waveR, t), pointW = track(K.pointL, t);
+  const swing = side => Math.sin(ph + (side > 0 ? Math.PI : 0)) * 45 * walk;
+  const jumpUp = jump > 1 ? 1 : 0;
+  const handR = {
+    x: shoulder.x + (1 - waveW) * (40 + swing(1)) + waveW * (70 + Math.sin(t * 14) * 28),
+    y: shoulder.y + (1 - waveW) * (ARM[0] + ARM[1] - 20) - waveW * 150 - jumpUp * 190,
+  };
+  const handL = {
+    x: shoulder.x - 40 + swing(-1) * (1 - pointW) + pointW * 230,
+    y: shoulder.y + (ARM[0] + ARM[1] - 20) * (1 - pointW) - pointW * 40 - jumpUp * 190,
+  };
+
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = INK;
+  // shadow
+  ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.beginPath(); ctx.ellipse(x, GROUND + 4, 60 - jump * 0.3, 9, 0, 0, 7); ctx.fill();
+  ctx.lineWidth = 18 * S;
+  [-1, 1].forEach(s => { const h = { x: hip.x + s * 6, y: hip.y }; limb(ik(h, foot(s), LEG[0], LEG[1], s)); });
+  limb([hip, neck]);                                          // trunk
+  limb(ik(shoulder, handR, ARM[0], ARM[1], 1));              // right arm
+  limb(ik(shoulder, handL, ARM[0], ARM[1], -1));             // left arm
+  // head
+  ctx.lineWidth = 11 * S; ctx.fillStyle = '#ebe7e1';
+  ctx.beginPath(); ctx.arc(head.x, head.y, HEAD, 0, 7); ctx.fill(); ctx.stroke();
+  drawFace(head, faceAt(t));
+
+  // Stroke-reveal arrow + label (progress keyframe)
+  const ap = track(K.arrow, t);
+  if (ap > 0) {
+    ctx.strokeStyle = RED; ctx.lineWidth = 7;
+    const pts = Array.from({ length: 30 }, (_, i) => { const u = i / 29; return { x: 560 + 250 * u, y: 330 - 90 * Math.sin(u * Math.PI) }; });
+    limb(revealed(pts, ap));
+    if (ap > 0.95) { ctx.beginPath(); ctx.moveTo(790, 318); ctx.lineTo(810, 330); ctx.lineTo(788, 342); ctx.stroke(); }
+    ctx.fillStyle = RED; ctx.font = 'bold 36px Caveat, cursive, sans-serif';
+    ctx.globalAlpha = Math.min(1, Math.max(0, (ap - 0.6) / 0.4)); ctx.fillText('a mystery!', 720, 380); ctx.globalAlpha = 1;
+  }
+
+  // Caption (timed to script)
+  const cap = CAPS.find(c => t >= c[0] && t < c[1]);
+  if (cap) {
+    const enter = Math.min(1, (t - cap[0]) / 0.16), ease = 1 - (1 - enter) ** 3;
+    ctx.save(); ctx.globalAlpha = enter; ctx.translate(0, 12 * (1 - ease));
+    ctx.font = '600 30px system-ui,sans-serif'; ctx.textAlign = 'center';
+    const w = ctx.measureText(cap[2]).width + 36;
+    ctx.fillStyle = 'rgba(30,28,26,.85)'; ctx.fillRect(480 - w / 2, 478, w, 46);
+    ctx.fillStyle = '#fff'; ctx.fillText(cap[2], 480, 511); ctx.restore();
+  }
+}
+
+// ---------- 6. Loop / controls ----------
+let t = 0, playing = true, last = performance.now();
+const scrub = document.getElementById('scrub'), label = document.getElementById('time'), btn = document.getElementById('play');
+scrub.max = DUR;
+btn.onclick = () => { playing = !playing; btn.textContent = playing ? 'Pause' : 'Play'; };
+scrub.oninput = () => { t = +scrub.value; frame(t); label.textContent = t.toFixed(1) + 's'; };
+window.renderAt = s => { t = s; frame(t); };             // for headless screenshots
+(function loop(now) {
+  if (playing) { t = (t + (now - last) / 1000) % DUR; scrub.value = t; label.textContent = t.toFixed(1) + 's'; }
+  last = now; frame(t); requestAnimationFrame(loop);
+})(last);
+</script>
+</body>
+</html>
