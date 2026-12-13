@@ -35,12 +35,16 @@ Three methods mixed = three excuses to justify any trade. That is a FOMO trap. S
 - **Reversal** — price pulls back into a demand/supply zone (Order Block or FVG) after a change of character (CHoCH). Tight stop just beyond the zone. This is the original method below.
 - **Continuation** — price is already trending and just broke a fresh high/low WITH that trend (a BOS, not a CHoCH). Enter on the break itself, no pullback wait — the wait is exactly what missed most of the 2026-08-19→08-28 rally. Wider stop, at the breakout candle's own low/high.
 
-**Which style is working depends on the market's regime (corrected out-of-sample data, 2026-09-16).** Earlier versions of this plan quoted much larger continuation figures; those came from a look-ahead bug in the backtester, now fixed. The honest numbers:
+**Which style is working depends on the market's regime (re-measured 2026-12-13 on current code).** Earlier versions of this plan quoted much larger continuation figures; those came from a look-ahead bug in the backtester, now fixed. These figures also supersede the 2026-09-16 table, which predates two adopted changes: the "2% strict" `risk_ok` gate (`6ee4872`) and the 8h reversal time stop (`1c9e18b`). The honest numbers:
 
-| net R, out-of-sample | trending 2021-23 | choppy 2023-25 |
-| --- | --- | --- |
-| Continuation (5 symbols) | **+115.4R** | +12.8R |
-| Reversal (BTC/ETH/BNB) | −10.6R | **+27.6R** |
+| net R | trending 2021-23 | choppy 2023-25 | recent 2025-02→2026-12 |
+| --- | --- | --- | --- |
+| Continuation (5 symbols) | **+126.3R** (n=376) | +3.6R (n=434) | −3.7R (n=384) |
+| Reversal (BTC/ETH/BNB) | +2.0R (n=173) | +24.3R (n=147) | −7.0R (n=135) |
+
+**Only one of those six cells is statistically distinguishable from zero.** Per-trade R has a standard deviation of 1.92 (1,166 reference trades), so a window of n trades carries a standard error of 1.92/√n. Continuation in the trending window is +0.336R per trade, t = +3.4 — a real edge. Every other cell sits within about one standard error of zero, including reversal's +24.3R in chop (t = +1.0), which is a plausible lead rather than a measured fact.
+
+Read that honestly: **this system's one demonstrated edge is continuation trades in a sustained trend.** In the most recent window both gates are slightly negative and neither is significant — what a market offering no edge looks like. The mirror-image reasoning below is still the right design argument for keeping both gates, but only its trending half has been proven.
 
 Neither style is better than the other — they are mirror images. In a sustained trend, breakouts keep running and pullback entries get run over. In chop, breakouts fail and price reverts to its zones. That is the whole reason to keep both: one of them is usually suited to what the market is doing. Be honest about which regime you are in before deciding how hard to push a setup.
 
@@ -135,10 +139,11 @@ Price is already trending and just broke a fresh high/low WITH it. **ALL 6 must 
 - Breakeven stop at 1R (same as always)
 - Half off at 1:2 → **the rest TRAILS behind each newly-confirmed 4H swing, no fixed final target**
 - Trailing beats a fixed-1:2-and-done exit overall on corrected out-of-sample data — **+128.2R vs +49.1R** across two windows — so it stays the default. The old ETH long that closed at 2R when 6R+ was briefly available (2026-08-12) is exactly the mistake trailing fixes.
-- **But it is not unconditional, and the earlier "+0.68R vs +0.50R" figures here were bug-inflated.** Trailing's advantage comes almost entirely from trending markets (+115.4R vs +27.9R). In the choppy window the fixed 1:2 actually won (+21.2R vs +12.8R) — trailing hands back in chop what it earns in trends.
+- **But it is not unconditional, and the earlier "+0.68R vs +0.50R" figures here were bug-inflated.** Trailing's advantage comes almost entirely from trending markets (+115.4R vs +27.9R). In the choppy window the fixed 1:2 actually won (+21.2R vs +12.8R) — trailing hands back in chop what it earns in trends. *(These four figures date from 2026-09-16 and predate the `6ee4872` 2% strict gate — the same continuation/trending cell now measures +126.3R. The trailing-vs-fixed comparison itself has not been re-run on the trending or choppy windows, only on the recent one below.)*
+- **Re-measured 2026-12-13 on the recent window (2025-02→2026-12): trailing won, −3.7R vs fixed −8.2R** (−$14.78 vs −$32.94). Fixed won more often (32–36% win rates) and still made less — the same shape as the rejected Docs/06 T2 test. So the "fixed wins the choppy window" note above did not generalise to the next choppy stretch; trailing stays the default on the evidence, not just by convention.
 - So: default to trailing, but if price has been whipsawing rather than trending, closing the full position at 1:2 is a reasonable judgement call, not a mistake.
 
-**Take Profit — Reversal (3A): keep the full close at 1:2.** Re-tested on corrected data across three windows: fixed won two of them (+27.6R and +3.0R), trailing won one (+22.6R in the trending window). Note the old note claiming "trailing reversal trades lost money in testing" was **wrong** — trailing was positive in all three windows, just not better. The fixed 1:2 stands on the evidence, not on that claim.
+**Take Profit — Reversal (3A): keep the full close at 1:2.** Re-tested on corrected data across three windows: fixed won two of them (+27.6R and +3.0R), trailing won one (+22.6R in the trending window) *(pre-`1c9e18b`, i.e. before the 8h time stop was adopted; that window's reversal total now measures +24.3R).* Note the old note claiming "trailing reversal trades lost money in testing" was **wrong** — trailing was positive in all three windows, just not better. The fixed 1:2 stands on the evidence, not on that claim.
 
 > **Rule: never let a winning trade become a loser. SL to entry after TP1.**
 

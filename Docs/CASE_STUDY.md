@@ -33,6 +33,12 @@ pessimistic model.
 | Continuation, 5 coins | +307.4R | **+12.8R** |
 | Reversal, 3 coins | +61.6R | **+27.6R** |
 
+**Re-measured again 2026-12-13 on current code** (the table above predates the "2% strict" `risk_ok` gate and the
+8h reversal time stop): continuation on that same window is **+3.6R**, reversal **+24.3R**. Adding the never-tested
+recent window 2025-02 → 2026-12 gives continuation −3.7R and reversal −7.0R. Across all three windows and both
+gates, exactly one of six cells is statistically distinguishable from zero — continuation in a trending market
+(+0.336R/trade, t = +3.4). See Docs/02 Section "Two entry styles".
+
 Every earlier conclusion was re-tested on the corrected numbers. Some survived for different reasons than before;
 the claim that continuation was positive on all five coins did not.
 
