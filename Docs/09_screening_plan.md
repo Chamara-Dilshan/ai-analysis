@@ -67,8 +67,8 @@ unless the failure was mechanical (a bug, a data gap), which must be demonstrate
 | Shot | Family | Bed used | Verdict |
 |---|---|---|---|
 | 1 | **A. Funding carry** | development only | **FAILED 2026-12-13** (Docs/10) — −0.146R/trade, t = −2.48 over 207 trades. Funding was collected (+0.061R/trade) but price cost −0.199R. Bed D **not** spent. |
-| 2 | B. Cross-sectional momentum | — | not started |
-| 3 | C. Volatility-extreme mean reversion | — | not started |
+| 2 | **B. Cross-sectional momentum** | development only | **FAILED 2026-12-13** (Docs/11) — −9.5% annualised net, t = −0.37 over 308 weeks; −7.3% gross, so not a cost problem. 86% max drawdown. Validation universe and Bed D **not** spent. |
+| 3 | C. Volatility-extreme mean reversion | Bed D reserved | **not started — final shot.** If this fails, the stopping rule applies: stop, do not start a fourth. |
 
 Because Family A failed on the development bed, **all three validation beds remain unspent.**
 That does not buy an extra shot: the stopping rule counts *families*, not beds.
