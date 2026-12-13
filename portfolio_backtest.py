@@ -128,4 +128,5 @@ async def main():
     print(f"  max drawdown          {maxdd*100:.1f}%")
     print(f"  equity multiple       {equity:.2f}x")
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

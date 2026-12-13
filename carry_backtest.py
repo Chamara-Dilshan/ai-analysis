@@ -150,4 +150,5 @@ async def main():
         top = max(by.values()) / n * 100
         print(f"  largest symbol share of trades: {top:.0f}%")
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
