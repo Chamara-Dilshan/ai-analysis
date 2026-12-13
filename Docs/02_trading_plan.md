@@ -16,6 +16,24 @@
 
 ---
 
+> ## ⚠️ STATUS 2026-12-13 — NOT FOR REAL MONEY
+>
+> **The continuation edge this plan is built on has decayed. It is not waiting for a better
+> market — it has stopped paying.** Measured in Docs/08: among trades entered after the daily
+> trend had held 10+ days, expectancy was **+0.603R per trade in 2021-23** and **+0.020R in
+> 2023-26**. The recent era had *more* of those sustained-trend trades (274 vs 156), so this is
+> not a shortage of trends.
+>
+> Everything below remains a sound description of the method and is worth keeping. What changed
+> is the evidence that it currently makes money. **Earlier versions of this plan said to wait for
+> a trending regime. That advice is withdrawn** — the trends came and the edge did not.
+>
+> Current standing: paper only. The monitor keeps running because it costs nothing and the
+> forward record is the only thing that would show the edge returning. Re-read this section
+> before risking capital again.
+
+---
+
 ## SECTION 0 — METHOD PRIORITY (read first)
 Three methods mixed = three excuses to justify any trade. That is a FOMO trap. So there is a strict order:
 
@@ -44,9 +62,9 @@ Three methods mixed = three excuses to justify any trade. That is a FOMO trap. S
 
 **Only one of those six cells is statistically distinguishable from zero.** Per-trade R has a standard deviation of 1.92 (1,166 reference trades), so a window of n trades carries a standard error of 1.92/√n. Continuation in the trending window is +0.336R per trade, t = +3.4 — a real edge. Every other cell sits within about one standard error of zero, including reversal's +24.3R in chop (t = +1.0), which is a plausible lead rather than a measured fact.
 
-Read that honestly: **this system's one demonstrated edge is continuation trades in a sustained trend.** In the most recent window both gates are slightly negative and neither is significant — what a market offering no edge looks like. The mirror-image reasoning below is still the right design argument for keeping both gates, but only its trending half has been proven.
+Read that honestly: the only cell that was ever demonstrated is continuation in a sustained trend — **and Docs/08 has since shown that this edge decayed after 2023 rather than going dormant.** Bucketed by how long the daily trend had held at entry, continuation paid +0.603R/trade in 2021-23 and +0.020R in 2023-26, with the later era holding nearly twice as many sustained-trend entries. So the +126.3R trending column below is history, not a forecast.
 
-Neither style is better than the other — they are mirror images. In a sustained trend, breakouts keep running and pullback entries get run over. In chop, breakouts fail and price reverts to its zones. That is the whole reason to keep both: one of them is usually suited to what the market is doing. Be honest about which regime you are in before deciding how hard to push a setup.
+Neither style is better than the other — they are mirror images. In a sustained trend, breakouts keep running and pullback entries get run over. In chop, breakouts fail and price reverts to its zones. That is the whole reason the system runs both. Note what Docs/08 adds to this: the design argument is still sound, but it no longer implies that identifying the regime is enough — as of 2026-12 the trending half stopped paying even in trends, so "work out which regime you are in and push harder" is not a route back to profit.
 
 ---
 

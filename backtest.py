@@ -347,6 +347,10 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
 
     trades, gate_hits = [], {}
     busy_until = -1
+    # Docs/08: consecutive hours the DAILY trend has held one direction,
+    # counted only over hours actually evaluated. Resets to 0 at each window
+    # start, so the earliest trades understate persistence -- an edge effect.
+    _prev_trend_1d, _trend_run_h = None, 0
 
     for i, bar in enumerate(c1h):
         if t1h[i] < begin_ms or i < 200:
@@ -376,6 +380,13 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
         st1d = structure.analyze(c1d_slice, swing_strength=2)
 
         price = bar["close"]
+
+        _trend_now = st1d.get("trend")
+        if _trend_now is not None and _trend_now == _prev_trend_1d:
+            _trend_run_h += 1
+        else:
+            _trend_run_h = 0
+        _prev_trend_1d = _trend_now
 
         if mode == "continuation":
             setup = mon.evaluate_trend_continuation_setup(
@@ -477,6 +488,7 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
                 "rsi_div": rsi_div,
                 "entry_kind": setup.get("entry_kind", "bos"),
                 "stop_source": setup.get("stop_source", "candle"),
+                "trend_run_days": round(_trend_run_h / 24, 2),
                 "stop_dist_pct": abs(setup["entry"] - setup["stop"]) / setup["entry"] * 100,
                 "risk_pct_used": risk_pct_used,
                 # Actual $ at Chamara's $200 capital and the risk % this
