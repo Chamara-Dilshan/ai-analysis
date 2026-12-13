@@ -155,8 +155,8 @@ def rsi_side(trade):
 
 
 def simulate(candles_1h, start_idx, direction, entry, stop, max_hours=240,
-             be_at=None, time_stop=None):
-    """Walk forward from the bar after entry to the first of stop or 1:2.
+             be_at=None, time_stop=None, target_r=2.0):
+    """Walk forward from the bar after entry to the first of stop or target_r.
 
     Returns (outcome, r_multiple, hours_held). Unresolved trades are reported
     separately rather than silently counted as wins — an open trade is not a
@@ -170,7 +170,7 @@ def simulate(candles_1h, start_idx, direction, entry, stop, max_hours=240,
     """
     risk = abs(entry - stop)
     long = direction == "long"
-    target = entry + 2 * risk if long else entry - 2 * risk
+    target = entry + target_r * risk if long else entry - target_r * risk
     cur_stop, best = stop, 0.0
     for offset in range(1, max_hours + 1):
         i = start_idx + offset
@@ -186,7 +186,7 @@ def simulate(candles_1h, start_idx, direction, entry, stop, max_hours=240,
             r_stop = ((cur_stop - entry) if long else (entry - cur_stop)) / risk
             return ("loss" if r_stop < 0 else "scratch"), r_stop, offset
         if hit_target:
-            return "win", 2.0, offset
+            return "win", target_r, offset
         best = max(best, ((c["high"] - entry) if long else (entry - c["low"])) / risk)
         if be_at is not None and best >= be_at:
             cur_stop = entry
@@ -296,7 +296,7 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
                    funding_filter: float = 0.0, rsi_filter: str = "off",
                    fee_cap: float = None, stop_mode: str = "candle",
                    require_kill_zone: bool = True, choch_flip_hours: float = 0.0,
-                   be_at="default", time_stop="default"):
+                   be_at="default", time_stop="default", target_r: float = 2.0):
     """start_date/end_date make an out-of-sample run possible: the tuning was
     done on the most recent 18 months, so testing on an earlier window is the
     only way to tell a real edge from a fitted one.
@@ -454,7 +454,8 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
                     c1h, i, setup["direction"], setup["entry"], setup["stop"],
                     be_at=None if be_at == "default" else be_at,
                     # Live rule since 2026-11-27 (Docs/06, T3): 8h time stop at +0.5R.
-                    time_stop=(8, 0.5) if time_stop == "default" else time_stop)
+                    time_stop=(8, 0.5) if time_stop == "default" else time_stop,
+                    target_r=target_r)
             # Charge the round trip. Reporting gross R flatters every result;
             # on a $200 account with a 2% risk the fee is a real slice of it.
             fee_r = (setup.get("fee_pct") or 0.0) / 100.0
@@ -632,6 +633,11 @@ async def main():
                          "(live). structure = nearest confirmed 4H swing before the break, "
                          "never tighter than the candle. hybrid = candle, widened to "
                          "structure only when the candle stop fails the fee gate.")
+    ap.add_argument("--target-r", dest="target_r", type=float, default=2.0,
+                    help="Fixed-exit target as a multiple of risk (default 2.0 = the live "
+                         "1:2). Reversal only in practice, since --exit trailing ignores it. "
+                         "Pre-registered 2026-12-13 (Docs/07): the live 33%% reversal win rate "
+                         "sits under the 1:2 breakeven (35.6%%) but over the 1:3 one (26.9%%).")
     ap.add_argument("--exit", dest="exit_style", default="fixed",
                      choices=["fixed", "trailing"],
                      help="fixed = walk to stop or a hard 1:2 (original). "
@@ -646,13 +652,15 @@ async def main():
           f"FEE CAP: {args.fee_cap if args.fee_cap is not None else mon.MAX_FEE_PCT_OF_RISK}  "
           f"STOP: {args.stop_mode}  "
           f"KILL ZONE: {'off' if args.no_kill_zone else 'required'}  "
-          f"CHOCH-FLIP: {(str(args.choch_flip_hours) + 'h') if args.choch_flip_hours else 'off'}")
+          f"CHOCH-FLIP: {(str(args.choch_flip_hours) + 'h') if args.choch_flip_hours else 'off'}  "
+          f"TARGET: {args.target_r}R")
     symbols = [args.symbol.upper()] if args.symbol else mon.SYMBOLS
     for sym in symbols:
         trades, gates, bars = await backtest(sym, args.months, args.start, args.end,
                                               args.mode, args.exit_style, args.funding_filter,
                                               args.rsi_filter, args.fee_cap, args.stop_mode,
-                                              not args.no_kill_zone, args.choch_flip_hours)
+                                              not args.no_kill_zone, args.choch_flip_hours,
+                                              target_r=args.target_r)
         report(sym, trades, gates, bars)
 
 
