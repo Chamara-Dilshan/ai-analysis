@@ -132,3 +132,83 @@ neither.
 
 The screen is over for good. Six hypotheses, six failures, and the conclusion Docs/09 already
 reached stands with more evidence behind it than before.
+
+---
+
+# RESULT — 2026-12-17. **VERDICT: FAILED.**
+
+Development bed, 2021-01-01 → 2026-12-15, 2,173 position-days per symbol, 90-day signal,
+volatility-targeted, fees and funding charged.
+
+| series | ann. return | ann. vol | Sharpe | t | total | max DD |
+|---|---|---|---|---|---|---|
+| **Net** | **−0.6%** | 17.3% | **−0.04** | **−0.09** | −11.9% | −41.4% |
+| Gross (before fees and funding) | +1.8% | 17.4% | +0.10 | +0.25 | +1.5% | −38.8% |
+| Equal-weight long, daily rebalanced | +63.8% | 70.1% | +0.91 | +2.22 | +925.5% | −79.0% |
+
+Costs: fees 0.7%/yr, funding 1.6%/yr. **This is not a cost problem.** Gross of every cost the
+signal earned +1.8% a year on 17% volatility — a Sharpe of 0.10, which is nothing. Family A
+failed with a right premise and a cost that ate it; this one has no premise to eat.
+
+| bar | required | measured | |
+|---|---|---|---|
+| 1 Statistical | t >= 2.0 | −0.09 | **FAIL** |
+| 2 Economic | Sharpe >= 0.50 | −0.04 | **FAIL** |
+| 4 Powered | >= 1,500 days | 2,173 | pass |
+| 5 Not repackaged beta | Sharpe > long portfolio | −0.04 vs +0.91 | **FAIL** |
+
+**Validation did not run. Bed D is NOT spent** — XLM, VET, FIL, UNI and NEAR remain untouched,
+as they did after Families A, B and C.
+
+## The era split, as declared
+
+| era | days | ann. | Sharpe | t |
+|---|---|---|---|---|
+| 2021-01 → 2023-01 | 729 | +6.8% | +0.41 | +0.58 |
+| 2023-01 → 2026-12 | 1,444 | −4.3% | −0.25 | −0.49 |
+
+The same shape Docs/08 found in the continuation gate: something that looked alive in 2021-23,
+nothing since, neither era significant on its own. Docs/14's stated case against this family —
+"Docs/08 already argues against it" — turned out to be the correct prior.
+
+## The tempting fragment, and why it is not being acted on
+
+The declared robustness grid, reported only:
+
+| lookback | ann. | Sharpe | t | max DD |
+|---|---|---|---|---|
+| **30 days** | **+17.8%** | **+1.09** | **+2.66** | −18.5% |
+| 60 days | +13.1% | +0.79 | +1.94 | −27.9% |
+| **90 days (pre-registered)** | **−0.6%** | **−0.04** | **−0.09** | −41.4% |
+| 180 days | +5.0% | +0.30 | +0.74 | −30.1% |
+
+The 30-day row would have cleared every bar in this document, including bar 5. Docs/14 fixed
+the answer to this before the run — *"if 90 fails and 180 passes, the family has failed and 180
+is noise worth one sentence"* — and the rule does not change because the row that passed is a
+better-looking one than the one anticipated.
+
+Three reasons beyond the rule, so this is not obedience for its own sake:
+
+1. **It is not graded.** A real horizon effect decays monotonically: 30 best, then 60, then 90,
+   then 180. What is here is +1.09, +0.79, **−0.04**, +0.30 — the pre-registered middle is the
+   *worst* row and the longest recovers. That is the shape of noise, not of a mechanism. It is
+   the exact opposite of the clean dose-response (+0.111, +0.236, +0.603) that made Docs/08's
+   old-era finding credible.
+2. **The multiple-testing burden is now severe.** This was the sixth hypothesis, carrying
+   roughly a 26% chance that one of six passes by luck. Picking the best of four lookbacks
+   after seeing them adds three more comparisons to that.
+3. **This is the project's known failure mode.** Momentum's inverted legs, reversion's long
+   leg at +0.300R over 117 trades, the 1:2.5 target that passed three windows — every family
+   produced a fragment at the moment it died, and the case study's conclusion is that a screen
+   which hands you a lead every time it fails is producing noise.
+
+A 30-day signal is a legitimate *new* hypothesis. It is not this one, and it would be the
+seventh. If it is ever tested it needs its own pre-registration and one of the three unspent
+beds, with the honest statement at the top that it was found by looking at a robustness table.
+
+## Consequence
+
+Six hypotheses, six failures. Docs/09's conclusion stands with more behind it than when it was
+written: **no edge is findable with this toolkit.** Real money stays at zero, and Docs/13's
+finding stands beside it — on a $200 account the position size is set by Binance's minimum
+notional rather than by any view about risk.
