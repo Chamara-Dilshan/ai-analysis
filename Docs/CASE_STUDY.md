@@ -110,7 +110,82 @@ they **fail** on the broken code. A regression test that passes either way prove
 
 ---
 
-## 5. Operations
+## 5. The edge was dead, and the screen that proved it
+
+**Situation.** In December 2026 BTC fell 22% in three weeks and the system lost money through the whole move.
+A falling market is not supposed to be a problem for a system that trades both directions. The obvious
+hypotheses — a broken gate, the wrong exit, bad luck — were all testable, and all four that were tested came
+back clean. Nothing was broken.
+
+**What was actually wrong.** Re-measuring both gates per regime on current code showed that of six
+gate × regime cells, exactly **one** was statistically distinguishable from zero: continuation in a sustained
+trend, +0.336R/trade, t = +3.4. Everything else sat within about one standard error of nothing. The standing
+explanation — and the advice in the trading plan — was that the edge was **dormant**, waiting for a trending
+market to return.
+
+**The test that killed it.** "Dormant" is a claim that can be checked: if the edge is real but regime-conditional,
+then trades taken during *recent* sustained trends should still earn. Each trade was bucketed by how many
+consecutive days the daily trend had held at entry — using the same `trend_1d` the live gate already computes —
+and the top bucket compared across eras. The criterion was fixed before the code was written.
+
+| Entries after the daily trend had held 10+ days | n | R/trade |
+|---|---|---|
+| 2021-01 → 2023-01 | 156 | **+0.603** (t = +3.92) |
+| 2023-01 → 2026-12 | 274 | **+0.020** (t = +0.17) |
+
+The old era shows a clean dose-response — +0.111R, +0.236R, +0.603R as trend persistence rises — which is what a
+genuine regime-conditional edge looks like. The recent era has no gradient at all. And the dormant hypothesis
+fails on its own terms: the recent era produced **274** sustained-trend entries against the old era's **156**.
+Nearly twice as many. The trends happened; they stopped paying.
+
+**Dead, not dormant.** The advice to wait for a trending regime was withdrawn from the plan and named as
+withdrawn rather than quietly deleted. Checking the other gate against every dataset it had ever run on closed
+that one too: **1,158 trades, −0.025R/trade, t = −0.45**. It had never had an edge to lose.
+
+**The screen, and the rule written before it.** With nothing left to tune, the question became whether to build
+something else. Three structurally different hypotheses were chosen and ordered by plausibility rather than by
+how cheap they were to test: funding carry (a structural payment, not a forecast), cross-sectional momentum
+(one coin beating another, not one coin continuing), and volatility-extreme mean reversion. Each got one shot,
+one pre-registration, one reserved set of instruments it had never touched, and a bar fixed in advance —
+including an **economic** floor, because at $4 risked per trade a real but tiny edge is not worth running.
+
+| Shot | Family | Result |
+|---|---|---|
+| 1 | Funding carry | −0.146R/trade, t = −2.48 (n = 207) |
+| 2 | Cross-sectional momentum | −9.5% annualised, t = −0.37 (308 weeks) |
+| 3 | Volatility-extreme mean reversion | −0.062R/trade, t = −1.41 (n = 476) |
+
+All three powered, all three negative, none reaching validation. Carry is the instructive one: the funding
+**was** collected, +0.061R/trade exactly as hypothesised — and price cost −0.199R. The premise was right and
+it lost anyway, because the payment is about a third of what the directional risk costs to collect it.
+
+**The hard part was not the failures.** Every single family threw up a tempting fragment at the moment it
+failed:
+
+- Momentum's legs **inverted** — shorting the losers lost money, so the losers were outperforming. Flip the sign
+  and there is a strategy.
+- Reversion's long leg — buying after extreme falls — returned **+0.300R/trade over 117 trades**, roughly
+  t = +3.4 on its own, with a clean mechanical story: crashes are liquidation-driven, pumps need not be.
+- Earlier, a wider 1:2.5 target **passed all three development windows** before dying on fresh coins.
+
+None was acted on. Acting on the winning half of a split chosen after seeing the result is selection, not
+discovery, and a mechanism invented afterwards to explain a subgroup is exactly the error that produced
+"wait for a trending regime" — which was also plausible, also mechanical-sounding, and also wrong. A screen
+that hands you a lead every time it fails is producing noise.
+
+**Conclusion.** Three structural hypotheses, each pre-registered, each failing on a powered sample, on top of
+one gate whose edge decayed and one that never had one. The conclusion the project earned is that **no edge is
+findable with this toolkit** — OHLC plus funding, retail execution, $200 — and the stopping rule written before
+the screen began says to stop rather than start a fourth family.
+
+**Lesson.** The stopping rule is the feature. It was written while three hypotheses were still untested and the
+outcome unknown, which is the only moment it could be written honestly. By the time it was due to be obeyed it
+cost the project its own premise — and a rule that only binds when it is cheap is not a rule. Total cost of
+finding out: **$4**, one real trade.
+
+---
+
+## 6. Operations
 
 - **Hosting.** Binance blocks US IP addresses with HTTP 451, and GitHub Actions runners are in the US. An early
   scheduled workflow went green 19 times in a row while every run fetched nothing, because errors were caught per
@@ -126,4 +201,4 @@ they **fail** on the broken code. A regression test that passes either way prove
 
 ## Numbers
 
-280 tests · 71% line coverage of the app code (the gates, journal, scorecard and dashboard are 86–99%; the backtester and a CSV importer pull it down) · lint-clean (ruff) · 48+ commits · running since August 2026.
+346 tests · 71% line coverage of the app code (the gates, journal, scorecard and dashboard are 86–99%; the backtester and a CSV importer pull it down) · lint-clean (ruff) · 48+ commits · running since August 2026.

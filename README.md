@@ -6,9 +6,17 @@ A trading assistant for Binance USDT-M perpetual futures. It runs 24/7 on a clou
 structure on five coins, sends an alert to Telegram when a complete, rule-based setup appears, manages any trade
 you take, and keeps an honest forward record that is checked every week against what the backtests predicted.
 
-The interesting part is not the strategy. It's the method: a backtester rebuilt after finding a look-ahead bug,
-ten strategy ideas tested out of sample and rejected, a rule fixed *before* the data was looked at, and fifteen
-silent production bugs fixed with tests that fail on the old code. **→ [Read the case study](Docs/CASE_STUDY.md)**
+The interesting part is not the strategy — **the strategy has no measurable edge, and this project is the
+record of proving that.** It's the method: a backtester rebuilt after finding a look-ahead bug, every strategy
+idea tested out of sample and rejected, rules fixed *before* the data was looked at, fifteen silent production
+bugs fixed with tests that fail on the old code, and a stopping rule honoured when obeying it cost the project
+its own premise. **→ [Read the case study](Docs/CASE_STUDY.md)**
+
+> **Status, December 2026 — paper only, not for real money.** The continuation gate's edge decayed after 2023
+> (+0.603R/trade in sustained trends 2021-23 against +0.020R in 2023-26, with *more* trending entries in the
+> later era); the reversal gate never had one (1,158 trades, t = −0.45); and three further hypothesis families
+> were pre-registered, tested and rejected. The monitor keeps running because the forward record is the only
+> evidence that would show anything changing. See [Docs/09](Docs/09_screening_plan.md) and Docs/10–12.
 
 > **Not financial advice.** This is a personal research and engineering project. It does not place orders, and
 > nothing here is a recommendation to trade. Futures trading with leverage can lose more than you expect.
