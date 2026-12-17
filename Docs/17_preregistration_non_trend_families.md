@@ -67,3 +67,61 @@ lot of ideas:
 - **Expected outcome: most of these fail.** Taker flow is the only one I would put above a
   coin flip, and the weekend candidate is in the list mainly to show what a fixed, unfitted
   calendar rule looks like when it is tested rather than argued about.
+
+---
+
+# RESULT — 2026-12-18. **All eight failed. Nothing promoted.**
+
+Development bed, 2021-01-01 → 2026-12-15, 2,173 days, the same cost model as every other
+candidate this project has benched.
+
+| candidate | ann. | Sharpe | t | max DD | |
+|---|---|---|---|---|---|
+| breadth | +17.2% | +0.86 | +2.09 | **−44.2%** | raw pass only |
+| weekend | +5.6% | +0.55 | +1.33 | −17.7% | — |
+| funding crowd | +1.7% | +0.11 | +0.28 | −32.3% | — |
+| volume shock | +1.0% | +0.07 | +0.17 | −23.3% | — |
+| funding fade | −2.9% | −0.19 | −0.46 | −41.8% | — |
+| taker flow 7d | −5.7% | −0.33 | −0.81 | −54.1% | — |
+| taker flow 30d | −6.3% | −0.35 | −0.86 | −57.1% | — |
+| **taker divergence** | **−9.8%** | **−1.08** | **−2.63** | −48.9% | — |
+| *buy and hold* | *+63.8%* | *+0.91* | *+2.22* | *−79.0%* | benchmark |
+
+**Within this bench (t >= 2.73): 0 survive. Across all 20 benched (t >= 3.02): 0 survive.**
+
+## The prediction in this document was wrong, in the useful direction
+
+Docs/17 said, before the run: *"Taker flow is the only one I would put above a coin flip."* It
+came **last**. The two plain taker-flow candidates are negative, and the divergence version is
+the most negative row on the board at t = −2.63.
+
+That is worth more than it looks. Order flow was the best remaining story — genuinely different
+information, a real mechanism, and not a lag of price. Measured, it is not there. A prediction
+written down in advance and then falsified is the only kind that teaches anything, and this one
+closes the most plausible non-trend channel that could actually be tested.
+
+## Breadth is not a new family
+
+Breadth was the only positive row at the raw bar, and it is **not** independent evidence: the
+share of the bed above its own 30-day price **is** the trend signal, aggregated across symbols
+instead of read per symbol. It belongs to the family Docs/16 already called saturated, it
+carries a **−44.2%** drawdown against the −18.5% of the 30-day signal that is already in paper
+trial, and it does not clear the corrected bar. It is not promoted and it is not pursued.
+
+## Funding says nothing about price, in either direction
+
+`funding crowd` (+0.11) and `funding fade` (−0.19) are mirrors and both are zero. Docs/10 found
+that funding **is** collectable (+0.061R/trade) but that the price risk of collecting it costs
+more. This adds the other half: the positioning that funding reveals does not predict price
+either. The funding channel is now closed from both ends.
+
+## Consequence
+
+- **Beds E and F remain unspent.** Twenty candidates benched, zero survivors.
+- **The honest state of the search:** one strategy has ever cleared a pre-registered
+  out-of-sample bar (Docs/15), and it is in a paper trial that has recorded nothing yet.
+  Everything since has failed.
+- **The two channels most likely to hold something cannot be tested at all.** Open interest and
+  the long/short account ratio have ~30 days of history on Binance. Testing them means
+  collecting daily from now and waiting a year. That is the only remaining idea in this project
+  that is not already known to fail, and it cannot be hurried.
