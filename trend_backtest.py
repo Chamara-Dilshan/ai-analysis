@@ -56,7 +56,8 @@ async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookb
                         int(start.timestamp() * 1000), lookback, lag, signal)
 
 
-def position_for(closes, lookback: int = LOOKBACK, signal=None, prev: float = 0.0):
+def position_for(closes, lookback: int = LOOKBACK, signal=None, prev: float = 0.0,
+                 ctx=None):
     """The target position from closes ending at the signal day, or None if the
     history is too short or volatility is zero.
 
@@ -66,10 +67,13 @@ def position_for(closes, lookback: int = LOOKBACK, signal=None, prev: float = 0.
     for the same setup, and a screen that sizes differently from the strategy it
     promotes would repeat it.
 
-    `signal(closes, prev) -> -1 | 0 | +1` replaces the default lookback sign, so
-    a new idea is a few lines rather than a new backtester. Volatility targeting
-    and the cost model stay identical across every candidate, which is the only
-    way their numbers are comparable.
+    `signal(ctx, prev) -> -1 | 0 | +1` replaces the default lookback sign, so a
+    new idea is a few lines rather than a new backtester. `ctx` always carries
+    "closes" and may carry whatever else the bench has aligned to the same days
+    - taker flow, funding, breadth, weekday - each a list ending at the signal
+    day, so a signal cannot reach past it. Volatility targeting and the cost
+    model stay identical across every candidate, which is the only way their
+    numbers are comparable.
     """
     if len(closes) < max(lookback, VOL_WINDOW) + 1:
         return None
@@ -80,21 +84,29 @@ def position_for(closes, lookback: int = LOOKBACK, signal=None, prev: float = 0.
     if signal is None:
         direction = 1.0 if closes[-1] > closes[-1 - lookback] else -1.0
     else:
-        direction = signal(closes, prev)
+        direction = signal(ctx if ctx is not None else {"closes": closes}, prev)
         if direction is None:
             return None
     return direction * min(MAX_LEVERAGE, VOL_TARGET / vol)
 
 
-def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0, signal=None):
+def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0, signal=None,
+                 extra=None):
     """The whole computation, with no I/O, so tests/test_trend_backtest.py can
-    check it against hand-computed numbers on synthetic candles."""
+    check it against hand-computed numbers on synthetic candles.
+
+    `extra` is {name: list parallel to candles} that the signal sees sliced to
+    the signal day - never beyond it, which is the one rule that matters here.
+    """
     closes = [c["close"] for c in candles]
     rets = [None] + [closes[i] / closes[i - 1] - 1 for i in range(1, len(closes))]
 
     out, prev_pos = [], 0.0
     for i in range(len(candles) - 2 - lag):
-        pos = position_for(closes[:i + 1], lookback, signal, prev_pos)
+        ctx = {"closes": closes[:i + 1]}
+        for key, values in (extra or {}).items():
+            ctx[key] = values[:i + 1]
+        pos = position_for(ctx["closes"], lookback, signal, prev_pos, ctx)
         if pos is None:
             continue
 

@@ -119,3 +119,25 @@ def test_warm_up_days_are_sized_but_not_recorded():
     rows = tb.build_series(candles, times, [], [], begin, 30)
     assert rows and all(r["t"] > begin for r in rows)
     assert rows[0]["fee"] == 0, "the book was already built during warm-up"
+
+
+def test_extra_channels_are_sliced_to_the_signal_day():
+    """The bench feeds signals more than price (taker flow, funding, breadth).
+    That is a second way to leak the future, so it gets the same guard: a
+    signal must never see an `extra` value dated after its own day.
+    """
+    closes = _wiggle(90)
+    candles, times = _candles(closes)
+    marker = list(range(len(closes)))          # each day's own index
+    seen = []
+
+    def signal(ctx, prev):
+        seen.append((len(ctx["closes"]), ctx["marker"][-1], len(ctx["marker"])))
+        return 1.0
+
+    rows = tb.build_series(candles, times, [], [], START_MS, 30,
+                           signal=signal, extra={"marker": marker})
+    assert rows and seen
+    for n_closes, last_marker, n_marker in seen:
+        assert n_marker == n_closes, "extra must be sliced like closes"
+        assert last_marker == n_closes - 1, "a signal saw a value from the future"

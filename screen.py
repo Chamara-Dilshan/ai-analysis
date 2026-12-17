@@ -9,8 +9,9 @@ hiding it.
 
 Every candidate shares the volatility targeting, fees and funding of
 `trend_backtest.position_for`, so the numbers are comparable to each other and
-to Docs/14 and Docs/15. A candidate is a `signal(closes, prev) -> -1 | 0 | +1`
-and a warm-up length. Nothing else.
+to Docs/14 and Docs/15. A candidate is a `signal(ctx, prev) -> -1 | 0 | +1`
+and a warm-up length, where ctx carries the closes and whatever else the bench
+has aligned to the same days - taker flow, funding, breadth, weekday.
 
     python screen.py --bed development
 """
@@ -35,41 +36,46 @@ def _sma(closes, n):
 
 
 def tsmom(n):
-    def fn(closes, prev):
-        return 1.0 if closes[-1] > closes[-1 - n] else -1.0
+    def fn(ctx, prev):
+        c = ctx["closes"]
+        return 1.0 if c[-1] > c[-1 - n] else -1.0
     return n + 1, fn
 
 
 def donchian(n):
     """Breakout that holds: long on a new n-day high, short on a new n-day low,
     otherwise keep what it had. The classic turtle rule."""
-    def fn(closes, prev):
-        window = closes[-1 - n:-1]
-        if closes[-1] >= max(window):
+    def fn(ctx, prev):
+        c = ctx["closes"]
+        window = c[-1 - n:-1]
+        if c[-1] >= max(window):
             return 1.0
-        if closes[-1] <= min(window):
+        if c[-1] <= min(window):
             return -1.0
         return 1.0 if prev > 0 else (-1.0 if prev < 0 else 0.0)
     return n + 2, fn
 
 
 def ma_cross(fast, slow):
-    def fn(closes, prev):
-        return 1.0 if _sma(closes, fast) > _sma(closes, slow) else -1.0
+    def fn(ctx, prev):
+        c = ctx["closes"]
+        return 1.0 if _sma(c, fast) > _sma(c, slow) else -1.0
     return slow + 1, fn
 
 
 def reversion(n):
     """Fade the last n days. The opposite bet to tsmom(n)."""
-    def fn(closes, prev):
-        return -1.0 if closes[-1] > closes[-1 - n] else 1.0
+    def fn(ctx, prev):
+        c = ctx["closes"]
+        return -1.0 if c[-1] > c[-1 - n] else 1.0
     return n + 1, fn
 
 
 def tsmom_calm(n, quiet=250, mult=1.3):
     """tsmom(n), but flat while volatility is high. Trend systems are usually
     said to suffer in turbulent markets; this is that claim, made testable."""
-    def fn(closes, prev):
+    def fn(ctx, prev):
+        closes = ctx["closes"]
         rets = [closes[i] / closes[i - 1] - 1 for i in range(len(closes) - quiet, len(closes))]
         recent = st.pstdev(rets[-tb.VOL_WINDOW:])
         typical = st.median([st.pstdev(rets[i:i + tb.VOL_WINDOW])
@@ -101,6 +107,109 @@ CANDIDATES = {
 }
 
 
+
+
+# --------------------------------------------------------------------------
+# Docs/17: families that are not trend. Each reads a channel the bench aligns
+# to the same days - taker flow from the klines themselves, funding from the
+# settlement history, breadth across the bed, the weekday from the candle.
+# --------------------------------------------------------------------------
+def taker_flow(n):
+    """Aggressive buying as a share of volume. Binance puts taker-buy base
+    volume in every kline, so unlike open interest this has full history."""
+    def fn(ctx, prev):
+        share = [x for x in ctx["taker"][-n:] if x is not None]
+        if len(share) < n:
+            return None
+        return 1.0 if sum(share) / len(share) > 0.5 else -1.0
+    return n + 1, fn
+
+
+def taker_divergence(n=7):
+    """Flow against price: heavy buying while price falls is the claim that
+    order flow leads, not follows. Flat when flow and price agree, which is
+    what the plain taker-flow candidates already cover."""
+    def fn(ctx, prev):
+        share = [x for x in ctx["taker"][-n:] if x is not None]
+        c = ctx["closes"]
+        if len(share) < n:
+            return None
+        buying = sum(share) / len(share) > 0.5
+        rising = c[-1] > c[-1 - n]
+        if buying and not rising:
+            return 1.0
+        if not buying and rising:
+            return -1.0
+        return 0.0
+    return n + 1, fn
+
+
+def funding_crowd(n=7, fade=False):
+    """Positive funding means longs are paying - the crowd is long. Docs/10
+    tested COLLECTING that payment and failed. This is the other claim: that
+    the positioning itself says something about price. Both signs are declared,
+    because only one of them can be right and neither is obviously so."""
+    def fn(ctx, prev):
+        rates = [x for x in ctx["funding"][-n:] if x is not None]
+        if len(rates) < n:
+            return None
+        mean = sum(rates) / len(rates)
+        if mean == 0:
+            return 0.0
+        with_crowd = 1.0 if mean > 0 else -1.0
+        return -with_crowd if fade else with_crowd
+    return n + 1, fn
+
+
+def breadth(threshold=0.5):
+    """Risk-on/risk-off measured across the bed rather than per coin: what
+    share of the universe is above its own price 30 days ago."""
+    def fn(ctx, prev):
+        b = ctx["breadth"][-1]
+        if b is None:
+            return None
+        return 1.0 if b > threshold else -1.0
+    return 31, fn
+
+
+def volume_shock(mult=2.0, window=30):
+    """Follow the direction of a day that trades far more than usual, and hold
+    it until the next such day. Volume as the trigger, not price."""
+    def fn(ctx, prev):
+        vols, c = ctx["volume"], ctx["closes"]
+        recent = [v for v in vols[-window - 1:-1] if v]
+        if len(recent) < window or not vols[-1]:
+            return None
+        if vols[-1] > mult * (sum(recent) / len(recent)):
+            return 1.0 if c[-1] > c[-2] else -1.0
+        return prev / abs(prev) if prev else 0.0
+    return window + 2, fn
+
+
+def weekend():
+    """The weekend effect, fixed rather than fitted: long on Saturday and
+    Sunday, flat the rest of the week. Thin weekend books are supposed to
+    drift; this is that claim with a number attached."""
+    def fn(ctx, prev):
+        return 1.0 if ctx["dow"][-1] >= 5 else 0.0
+    return 2, fn
+
+
+FLOW_CANDIDATES = {
+    "taker flow 7d":    taker_flow(7),
+    "taker flow 30d":   taker_flow(30),
+    "taker divergence": taker_divergence(7),
+    "funding crowd":    funding_crowd(7, fade=False),
+    "funding fade":     funding_crowd(7, fade=True),
+    "breadth":          breadth(),
+    "volume shock":     volume_shock(),
+    "weekend":          weekend(),
+}
+
+BENCHES = {"trend": CANDIDATES, "flow": FLOW_CANDIDATES,
+           "all": {**CANDIDATES, **FLOW_CANDIDATES}}
+
+
 def bonferroni_t(k: int, alpha: float = ALPHA) -> float:
     """Two-sided t threshold for k tests, normal approximation. With ~2,000
     daily observations the t distribution is close enough to normal that the
@@ -126,36 +235,101 @@ def bonferroni_t(k: int, alpha: float = ALPHA) -> float:
            (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
 
 
-async def run_bed(symbols, start, end):
-    """Every candidate over one bed. Candles are fetched once per symbol and
-    reused, so adding an idea costs compute, not another pull of history."""
-    results = {}
+async def fetch_bars(symbol: str, s_ms: int, e_ms: int):
+    """Daily klines keeping the fields bt.fetch_history drops: base volume and
+    taker-buy base volume, which is where order flow lives for the whole
+    history. Binance's own taker-ratio endpoint only keeps ~30 days."""
+    import backtest as bt
+    out, cursor = [], s_ms
+    while cursor < e_ms:
+        raw = await bt._get_retry("/fapi/v1/klines",
+                                  {"symbol": symbol, "interval": "1d",
+                                   "startTime": cursor, "endTime": e_ms, "limit": 1500})
+        if not raw:
+            break
+        out.extend(raw)
+        cursor = raw[-1][0] + 1
+        if len(raw) < 1500:
+            break
+    import server
+    candles, times, volume, taker, dow = [], [], [], [], []
+    for k in out:
+        vol = float(k[5])
+        candles.append({"open_time": server._iso_ms(k[0]), "open": float(k[1]),
+                        "high": float(k[2]), "low": float(k[3]), "close": float(k[4]),
+                        "volume": vol})
+        times.append(k[0])
+        volume.append(vol)
+        taker.append(float(k[9]) / vol if vol else None)
+        dow.append(dt.datetime.fromtimestamp(k[0] / 1000, dt.timezone.utc).weekday())
+    return candles, times, volume, taker, dow
+
+
+def _funding_by_day(times, f_times, f_rates):
+    """Funding settled during each candle's own day, aligned to the candle."""
+    by_day, out = {}, []
+    for t, r in zip(f_times, f_rates, strict=True):
+        day = dt.datetime.fromtimestamp(t / 1000, dt.timezone.utc).strftime("%Y-%m-%d")
+        by_day[day] = by_day.get(day, 0.0) + r
+    for t in times:
+        day = dt.datetime.fromtimestamp(t / 1000, dt.timezone.utc).strftime("%Y-%m-%d")
+        out.append(by_day.get(day))
+    return out
+
+
+def _breadth(cache, lookback=30):
+    """Share of the bed above its own close `lookback` days ago, per date, then
+    aligned back to each symbol's own candle index."""
+    rising = {}
+    for d in cache.values():
+        for i, c in enumerate(d["candles"]):
+            if i < lookback:
+                continue
+            day = c["open_time"][:10]
+            up = c["close"] > d["candles"][i - lookback]["close"]
+            hit, total = rising.get(day, (0, 0))
+            rising[day] = (hit + (1 if up else 0), total + 1)
+    share = {day: hit / total for day, (hit, total) in rising.items() if total}
+    for d in cache.values():
+        d["breadth"] = [share.get(c["open_time"][:10]) for c in d["candles"]]
+
+
+async def run_bed(symbols, start, end, candidates):
+    """Every candidate over one bed. History is fetched once per symbol and
+    reused, so adding an idea costs compute, not another pull."""
+    import backtest as bt
+    warm = max(w for w, _ in candidates.values()) + tb.VOL_WINDOW + 5
+    s_ms = int((start - dt.timedelta(days=warm)).timestamp() * 1000)
+    e_ms = int(end.timestamp() * 1000)
+
     cache = {}
     for sym in symbols:
-        warm = max(w for w, _ in CANDIDATES.values()) + tb.VOL_WINDOW + 5
-        s_ms = int((start - dt.timedelta(days=warm)).timestamp() * 1000)
-        e_ms = int(end.timestamp() * 1000)
-        import backtest as bt
-        candles, times = await bt.fetch_history(sym, "1d", s_ms, e_ms)
+        candles, times, volume, taker, dow = await fetch_bars(sym, s_ms, e_ms)
         f_times, f_rates = await bt.fetch_funding_history(sym, s_ms, e_ms)
-        cache[sym] = (candles, times, f_times, f_rates)
+        cache[sym] = {"candles": candles, "times": times, "f_times": f_times,
+                      "f_rates": f_rates, "volume": volume, "taker": taker, "dow": dow,
+                      "funding": _funding_by_day(times, f_times, f_rates)}
         print(f"  {sym:9s} {len(candles):5d} daily candles")
+    _breadth(cache)
 
     begin_ms = int(start.timestamp() * 1000)
-    for name, (warmup, fn) in CANDIDATES.items():
+    results = {}
+    for name, (warmup, fn) in candidates.items():
         per = {}
-        for sym, (candles, times, f_times, f_rates) in cache.items():
-            per[sym] = tb.build_series(candles, times, f_times, f_rates,
-                                       begin_ms, warmup, 0, fn)
+        for sym, d in cache.items():
+            per[sym] = tb.build_series(
+                d["candles"], d["times"], d["f_times"], d["f_rates"], begin_ms,
+                warmup, 0, fn,
+                extra={"taker": d["taker"], "funding": d["funding"],
+                       "breadth": d["breadth"], "volume": d["volume"], "dow": d["dow"]})
         daily = tb.portfolio(per)
         results[name] = tb.stats(daily, "net") if daily else {"n": 0}
-        # Buy and hold is the same whatever the signal; keep one copy.
         if daily and "buy and hold" not in results:
             results["buy and hold"] = tb.stats(daily, "bh")
     return results
 
 
-def report(results: dict) -> None:
+def report(results: dict, cumulative: int = 0) -> None:
     hold = results.pop("buy and hold", None)
     k = len(results)
     bar = bonferroni_t(k)
@@ -181,6 +355,11 @@ def report(results: dict) -> None:
     print(f"  Raw bar (t >= {DEV_BAR_T}): {passed_raw} pass. Expected by chance alone with "
           f"{k} tries: about {k * ALPHA / 2:.1f}.")
     print(f"  Bonferroni bar (t >= {bar:.2f}): {passed_corr} survive.")
+    if cumulative and cumulative != k:
+        cum_bar = bonferroni_t(cumulative)
+        survive = sum(1 for _, s in rows if s.get("t", 0) >= cum_bar)
+        print(f"  Across all {cumulative} candidates this project has benched "
+              f"(t >= {cum_bar:.2f}): {survive} survive.")
     print("\nSurviving here is permission to pre-register ONE idea and spend ONE")
     print("validation bed on it - not a strategy, and not a result. Two beds remain.")
 
@@ -188,15 +367,20 @@ def report(results: dict) -> None:
 async def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bed", default="development", choices=list(tb.BEDS))
+    ap.add_argument("--bench", default="all", choices=list(BENCHES),
+                    help="trend = Docs/16's twelve, flow = Docs/17's eight, all = both")
     ap.add_argument("--start", default="2021-01-01")
     ap.add_argument("--end", default="2026-12-15")
     args = ap.parse_args()
     start = dt.datetime.fromisoformat(args.start).replace(tzinfo=dt.timezone.utc)
     end = dt.datetime.fromisoformat(args.end).replace(tzinfo=dt.timezone.utc)
 
-    print(f"SCREEN - {len(CANDIDATES)} candidates, {args.bed} bed, {args.start} to {args.end}")
+    candidates = BENCHES[args.bench]
+    print(f"SCREEN - {len(candidates)} candidates ({args.bench}), {args.bed} bed, "
+          f"{args.start} to {args.end}")
     print("one cost model: vol target 20%, max 3x, fee 0.05%/side, funding charged\n")
-    report(await run_bed(tb.BEDS[args.bed], start, end))
+    report(await run_bed(tb.BEDS[args.bed], start, end, candidates),
+           cumulative=len(BENCHES["all"]))
 
 
 if __name__ == "__main__":
