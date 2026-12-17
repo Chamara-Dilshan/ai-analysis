@@ -140,6 +140,8 @@ Took it? Reply /took ETHUSDT
 | `trend_backtest.py` | The Docs/14 and Docs/15 trend screens: daily signal, vol-targeted, fees and funding |
 | `trend_paper.py` | The Docs/15 three-month paper trial, scored daily against the registered figure |
 | `risk_sizing_review.py` | Docs/13: what position size the measured expectancy supports |
+| `screen.py` | The Docs/16-17 bench: many candidates, one cost model, a corrected threshold |
+| `collect.py` | Docs/18: stores open interest and positioning daily, since Binance keeps only 30 days |
 | `update.sh`, `backup.sh`, `publish-dashboard.sh`, `run-*.sh`, `trading-bot.service` | Deploy, backup, publishing and service scripts for the VM |
 | `Dockerfile`, `docker-compose.yml` | Run the monitor and bot anywhere with `docker compose up -d` |
 | `Docs/` | Trading plan, the pre-registered test, the case study |

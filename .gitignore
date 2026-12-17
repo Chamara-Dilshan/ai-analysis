@@ -32,6 +32,9 @@ monitor.env
 paper_trades.json
 trend_paper.json
 
+# Forward-collected market data (Docs/18) - regenerated daily, ~100MB/year
+oi_data/
+
 # Coverage data
 .coverage
 
