@@ -56,6 +56,24 @@ async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookb
                         int(start.timestamp() * 1000), lookback, lag)
 
 
+def position_for(closes, lookback: int = LOOKBACK):
+    """The target position from closes ending at the signal day, or None if the
+    history is too short or volatility is zero.
+
+    `build_series` and the live paper tracker (trend_paper.py) both size through
+    this one function on purpose: episode 1 of the case study was a backtest and
+    a live system that computed different numbers for the same setup.
+    """
+    if len(closes) < max(lookback, VOL_WINDOW) + 1:
+        return None
+    rets = [closes[i] / closes[i - 1] - 1 for i in range(len(closes) - VOL_WINDOW, len(closes))]
+    vol = st.pstdev(rets) * math.sqrt(DAYS_PER_YEAR)
+    if vol <= 0 or closes[-1 - lookback] <= 0:
+        return None
+    sign = 1.0 if closes[-1] > closes[-1 - lookback] else -1.0
+    return sign * min(MAX_LEVERAGE, VOL_TARGET / vol)
+
+
 def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0):
     """The whole computation, with no I/O, so tests/test_trend_backtest.py can
     check it against hand-computed numbers on synthetic candles."""
@@ -64,16 +82,9 @@ def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0):
 
     out, prev_pos = [], 0.0
     for i in range(len(candles) - 2 - lag):
-        if i < lookback or i < VOL_WINDOW:
+        pos = position_for(closes[:i + 1], lookback)
+        if pos is None:
             continue
-        window = [r for r in rets[i - VOL_WINDOW + 1:i + 1] if r is not None]
-        if len(window) < VOL_WINDOW:
-            continue
-        vol = st.pstdev(window) * math.sqrt(DAYS_PER_YEAR)
-        if vol <= 0 or closes[i - lookback] <= 0:
-            continue
-        sign = 1.0 if closes[i] > closes[i - lookback] else -1.0
-        pos = sign * min(MAX_LEVERAGE, VOL_TARGET / vol)
 
         if times[i] < begin_ms:          # warm-up: size the book, record nothing
             prev_pos = pos

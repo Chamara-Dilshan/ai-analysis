@@ -48,7 +48,7 @@ def test_signal_cannot_see_the_return_it_earns():
     out_up = tb.build_series(cand_up, times, [], [], START_MS, 30)
     out_dn = tb.build_series(cand_dn, times, [], [], START_MS, 30)
     checked = 0
-    for a, b in zip(out_up, out_dn):
+    for a, b in zip(out_up, out_dn, strict=True):
         if times.index(a["t"]) - 1 >= K:              # day K legitimately sees close K
             break
         assert a["pos"] == b["pos"], "a position changed because of a future close"

@@ -233,3 +233,45 @@ not confirm.
 
 Beds E and F remain unspent, and no further hypothesis is to be tested with this toolkit — a
 pass does not reopen the screen.
+
+---
+
+## How the trial is run — added 2026-12-18, when the tracker was built
+
+`trend_paper.py`, once a day from cron on the VM, after 00:00 UTC so the daily candle has
+closed:
+
+```
+10 0 * * *  /home/ubuntu/trading-analysis/run-trend-paper.sh >> /home/ubuntu/trend-paper.log 2>&1
+```
+
+Each run scores the day that just ended against the positions recorded the day before, then
+records the new target positions. `python trend_paper.py --report` prints where the trial
+stands. The book opened **2026-12-16**, short all five symbols.
+
+**Scoring.** `trend_reference.json` holds the 2,173 daily net returns of the Bed D replay this
+document passed on. The trial slides an N-day window along it to say what range N consecutive
+days has historically produced — sliding, not shuffled, so real losing streaks survive, which
+is how `scorecard.py` already scores the gate system. A record outside that range after the
+three months is the kill signal this document promised.
+
+**Why the tracker reuses the backtester's sizing function.** Both call
+`trend_backtest.position_for`. Episode 1 of the case study was a backtest and a live system
+quietly computing different numbers for the same setup, and a three-month trial scored against
+a replay it does not match would be worth nothing.
+
+**What the tests cover** (`tests/test_trend_paper.py`, 13 of them). Two bugs were found by
+writing them, before the tracker had recorded a single day:
+
+1. **The tracker was running the 90-day signal.** It took its lookback from
+   `trend_backtest.LOOKBACK`, which is Docs/14's 90 — the version that *failed*. Three months
+   would have been spent tracking the wrong strategy, and the output would have looked
+   perfectly healthy. Now `trend_paper.SIGNAL_DAYS = 30`, with a test that asserts both
+   constants and fails if they are ever conflated.
+2. **The scoring lookahead was not covered.** A deliberately broken version that scores a day
+   using the position computed *from that day's close* — the 2026-09 bug in a new place — passed
+   all twelve original tests, because the synthetic series moved too little for the two
+   positions to differ. The thirteenth test uses a series with a hard jump on the final day, and
+   it fails on that version.
+
+Every test here was run against a deliberately broken tracker to confirm it fails on it.

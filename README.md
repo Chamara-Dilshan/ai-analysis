@@ -14,9 +14,18 @@ its own premise. **→ [Read the case study](Docs/CASE_STUDY.md)**
 
 > **Status, December 2026 — paper only, not for real money.** The continuation gate's edge decayed after 2023
 > (+0.603R/trade in sustained trends 2021-23 against +0.020R in 2023-26, with *more* trending entries in the
-> later era); the reversal gate never had one (1,158 trades, t = −0.45); and three further hypothesis families
-> were pre-registered, tested and rejected. The monitor keeps running because the forward record is the only
-> evidence that would show anything changing. See [Docs/09](Docs/09_screening_plan.md) and Docs/10–12.
+> later era); the reversal gate never had one (1,158 trades, t = −0.45); and five further hypothesis families
+> were pre-registered and tested. The monitor keeps running because the forward record is the only
+> evidence that would show anything changing. See [Docs/09](Docs/09_screening_plan.md) and Docs/10–15.
+>
+> **One of the five passed, on the seventh attempt.** A 30-day time-series momentum signal
+> ([Docs/15](Docs/15_preregistration_short_horizon_momentum.md)) cleared every pre-registered bar on five
+> instruments it had never touched: net Sharpe +0.92, t = +2.24 over 2,173 days, against +0.45 for simply
+> holding them. Read it with the discount it deserves — it is the seventh hypothesis tested here (roughly a 30%
+> chance one of seven passes on luck alone), its 2023-26 half is t = +0.88 on its own, and it was found by
+> looking at a robustness table, which its pre-registration says in its first paragraph. It is now in a
+> **three-month paper trial** (`trend_paper.py`), scored daily against that figure. No money, and it would need
+> about $2,241 to place at all ([Docs/13](Docs/13_risk_sizing_review.md)).
 
 > **Not financial advice.** This is a personal research and engineering project. It does not place orders, and
 > nothing here is a recommendation to trade. Futures trading with leverage can lose more than you expect.
@@ -128,6 +137,9 @@ Took it? Reply /took ETHUSDT
 | `chart.py` | The `/chart` image (matplotlib) |
 | `config.py`, `config.example.toml` | Settings, with validation and safe defaults |
 | `backtest.py` | Walk-forward replay of the live gates on Binance history |
+| `trend_backtest.py` | The Docs/14 and Docs/15 trend screens: daily signal, vol-targeted, fees and funding |
+| `trend_paper.py` | The Docs/15 three-month paper trial, scored daily against the registered figure |
+| `risk_sizing_review.py` | Docs/13: what position size the measured expectancy supports |
 | `update.sh`, `backup.sh`, `publish-dashboard.sh`, `run-*.sh`, `trading-bot.service` | Deploy, backup, publishing and service scripts for the VM |
 | `Dockerfile`, `docker-compose.yml` | Run the monitor and bot anywhere with `docker compose up -d` |
 | `Docs/` | Trading plan, the pre-registered test, the case study |
