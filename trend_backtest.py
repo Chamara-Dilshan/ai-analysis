@@ -33,7 +33,7 @@ BEDS = {"development": DEVELOPMENT, "validation": VALIDATION, "wider": WIDER}
 
 
 async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookback: int,
-                        lag: int = 0):
+                        lag: int = 0, signal=None):
     """Per-day net and gross returns of the vol-targeted trend position.
 
     Day t's signal and size are computed from closes up to and including t;
@@ -53,16 +53,23 @@ async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookb
     if len(candles) < warm + 30:
         return []
     return build_series(candles, times, f_times, f_rates,
-                        int(start.timestamp() * 1000), lookback, lag)
+                        int(start.timestamp() * 1000), lookback, lag, signal)
 
 
-def position_for(closes, lookback: int = LOOKBACK):
+def position_for(closes, lookback: int = LOOKBACK, signal=None, prev: float = 0.0):
     """The target position from closes ending at the signal day, or None if the
     history is too short or volatility is zero.
 
-    `build_series` and the live paper tracker (trend_paper.py) both size through
-    this one function on purpose: episode 1 of the case study was a backtest and
-    a live system that computed different numbers for the same setup.
+    `build_series`, the live paper tracker (trend_paper.py) and the screen
+    (screen.py) all size through this one function on purpose: episode 1 of the
+    case study was a backtest and a live system that computed different numbers
+    for the same setup, and a screen that sizes differently from the strategy it
+    promotes would repeat it.
+
+    `signal(closes, prev) -> -1 | 0 | +1` replaces the default lookback sign, so
+    a new idea is a few lines rather than a new backtester. Volatility targeting
+    and the cost model stay identical across every candidate, which is the only
+    way their numbers are comparable.
     """
     if len(closes) < max(lookback, VOL_WINDOW) + 1:
         return None
@@ -70,11 +77,16 @@ def position_for(closes, lookback: int = LOOKBACK):
     vol = st.pstdev(rets) * math.sqrt(DAYS_PER_YEAR)
     if vol <= 0 or closes[-1 - lookback] <= 0:
         return None
-    sign = 1.0 if closes[-1] > closes[-1 - lookback] else -1.0
-    return sign * min(MAX_LEVERAGE, VOL_TARGET / vol)
+    if signal is None:
+        direction = 1.0 if closes[-1] > closes[-1 - lookback] else -1.0
+    else:
+        direction = signal(closes, prev)
+        if direction is None:
+            return None
+    return direction * min(MAX_LEVERAGE, VOL_TARGET / vol)
 
 
-def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0):
+def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0, signal=None):
     """The whole computation, with no I/O, so tests/test_trend_backtest.py can
     check it against hand-computed numbers on synthetic candles."""
     closes = [c["close"] for c in candles]
@@ -82,7 +94,7 @@ def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0):
 
     out, prev_pos = [], 0.0
     for i in range(len(candles) - 2 - lag):
-        pos = position_for(closes[:i + 1], lookback)
+        pos = position_for(closes[:i + 1], lookback, signal, prev_pos)
         if pos is None:
             continue
 

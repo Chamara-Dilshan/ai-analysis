@@ -1,0 +1,203 @@
+"""A bench for testing many strategy ideas on one cost model (Docs/16).
+
+The point is NOT to find the best row in the table. Testing K ideas and keeping
+the winner is how noise gets promoted, and this project has watched that happen
+six times. The point is to test a list fixed in advance, show every result
+including the failures, and hold survivors to a threshold corrected for how many
+were tried - so the table reports its own multiple-testing cost instead of
+hiding it.
+
+Every candidate shares the volatility targeting, fees and funding of
+`trend_backtest.position_for`, so the numbers are comparable to each other and
+to Docs/14 and Docs/15. A candidate is a `signal(closes, prev) -> -1 | 0 | +1`
+and a warm-up length. Nothing else.
+
+    python screen.py --bed development
+"""
+import argparse
+import asyncio
+import datetime as dt
+import math
+import statistics as st
+
+import trend_backtest as tb
+
+ALPHA = 0.05            # before correction
+DEV_BAR_T = 2.0         # Docs/09's raw bar, shown for comparison
+
+
+# --------------------------------------------------------------------------
+# Signals. Each is (warmup, fn). fn sees closes up to and including the signal
+# day and the previous position; it returns a direction, never a size.
+# --------------------------------------------------------------------------
+def _sma(closes, n):
+    return sum(closes[-n:]) / n
+
+
+def tsmom(n):
+    def fn(closes, prev):
+        return 1.0 if closes[-1] > closes[-1 - n] else -1.0
+    return n + 1, fn
+
+
+def donchian(n):
+    """Breakout that holds: long on a new n-day high, short on a new n-day low,
+    otherwise keep what it had. The classic turtle rule."""
+    def fn(closes, prev):
+        window = closes[-1 - n:-1]
+        if closes[-1] >= max(window):
+            return 1.0
+        if closes[-1] <= min(window):
+            return -1.0
+        return 1.0 if prev > 0 else (-1.0 if prev < 0 else 0.0)
+    return n + 2, fn
+
+
+def ma_cross(fast, slow):
+    def fn(closes, prev):
+        return 1.0 if _sma(closes, fast) > _sma(closes, slow) else -1.0
+    return slow + 1, fn
+
+
+def reversion(n):
+    """Fade the last n days. The opposite bet to tsmom(n)."""
+    def fn(closes, prev):
+        return -1.0 if closes[-1] > closes[-1 - n] else 1.0
+    return n + 1, fn
+
+
+def tsmom_calm(n, quiet=250, mult=1.3):
+    """tsmom(n), but flat while volatility is high. Trend systems are usually
+    said to suffer in turbulent markets; this is that claim, made testable."""
+    def fn(closes, prev):
+        rets = [closes[i] / closes[i - 1] - 1 for i in range(len(closes) - quiet, len(closes))]
+        recent = st.pstdev(rets[-tb.VOL_WINDOW:])
+        typical = st.median([st.pstdev(rets[i:i + tb.VOL_WINDOW])
+                             for i in range(0, len(rets) - tb.VOL_WINDOW, 10)])
+        if typical > 0 and recent > mult * typical:
+            return 0.0
+        return 1.0 if closes[-1] > closes[-1 - n] else -1.0
+    return max(n, quiet) + 1, fn
+
+
+CANDIDATES = {
+    # Trend, one idea at five horizons - NOT five independent shots.
+    "tsmom 7d":        tsmom(7),
+    "tsmom 14d":       tsmom(14),
+    "tsmom 30d":       tsmom(30),
+    "tsmom 60d":       tsmom(60),
+    "tsmom 90d":       tsmom(90),
+    # Breakout: the same family entered differently, and it can sit flat.
+    "donchian 20d":    donchian(20),
+    "donchian 55d":    donchian(55),
+    # Moving-average crossover: trend with a smoothed trigger.
+    "ma cross 10/50":  ma_cross(10, 50),
+    "ma cross 20/100": ma_cross(20, 100),
+    # Reversion: the opposite bet, at two horizons.
+    "reversion 1d":    reversion(1),
+    "reversion 5d":    reversion(5),
+    # Trend with a volatility regime filter.
+    "tsmom 30d calm":  tsmom_calm(30),
+}
+
+
+def bonferroni_t(k: int, alpha: float = ALPHA) -> float:
+    """Two-sided t threshold for k tests, normal approximation. With ~2,000
+    daily observations the t distribution is close enough to normal that the
+    difference does not change any verdict here."""
+    p = alpha / k / 2
+    # Inverse normal CDF, Acklam's rational approximation (plenty accurate here).
+    a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
+         1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00]
+    b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
+         6.680131188771972e+01, -1.328068155288572e+01]
+    c = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00,
+         -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00]
+    d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00,
+         3.754408661907416e+00]
+    plow = 0.02425
+    if p < plow:
+        q = math.sqrt(-2 * math.log(p))
+        return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / \
+               ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
+    q = p - 0.5
+    r = q * q
+    return -(((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / \
+           (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
+
+
+async def run_bed(symbols, start, end):
+    """Every candidate over one bed. Candles are fetched once per symbol and
+    reused, so adding an idea costs compute, not another pull of history."""
+    results = {}
+    cache = {}
+    for sym in symbols:
+        warm = max(w for w, _ in CANDIDATES.values()) + tb.VOL_WINDOW + 5
+        s_ms = int((start - dt.timedelta(days=warm)).timestamp() * 1000)
+        e_ms = int(end.timestamp() * 1000)
+        import backtest as bt
+        candles, times = await bt.fetch_history(sym, "1d", s_ms, e_ms)
+        f_times, f_rates = await bt.fetch_funding_history(sym, s_ms, e_ms)
+        cache[sym] = (candles, times, f_times, f_rates)
+        print(f"  {sym:9s} {len(candles):5d} daily candles")
+
+    begin_ms = int(start.timestamp() * 1000)
+    for name, (warmup, fn) in CANDIDATES.items():
+        per = {}
+        for sym, (candles, times, f_times, f_rates) in cache.items():
+            per[sym] = tb.build_series(candles, times, f_times, f_rates,
+                                       begin_ms, warmup, 0, fn)
+        daily = tb.portfolio(per)
+        results[name] = tb.stats(daily, "net") if daily else {"n": 0}
+        # Buy and hold is the same whatever the signal; keep one copy.
+        if daily and "buy and hold" not in results:
+            results["buy and hold"] = tb.stats(daily, "bh")
+    return results
+
+
+def report(results: dict) -> None:
+    hold = results.pop("buy and hold", None)
+    k = len(results)
+    bar = bonferroni_t(k)
+    rows = sorted(results.items(), key=lambda kv: -(kv[1].get("sharpe") or -9))
+
+    print(f"\n{'candidate':18s} {'days':>5} {'ann':>8} {'Sharpe':>7} {'t':>6} "
+          f"{'maxDD':>7}  verdict")
+    for name, s in rows:
+        if s.get("n", 0) < 2:
+            print(f"{name:18s} no data")
+            continue
+        raw = "raw pass" if s["t"] >= DEV_BAR_T else "-"
+        corrected = "SURVIVES" if s["t"] >= bar else raw
+        print(f"{name:18s} {s['n']:5d} {100 * s['ann_ret']:+7.1f}% {s['sharpe']:+7.2f} "
+              f"{s['t']:+6.2f} {100 * s['mdd']:6.1f}%  {corrected}")
+    if hold:
+        print(f"{'buy and hold':18s} {hold['n']:5d} {100 * hold['ann_ret']:+7.1f}% "
+              f"{hold['sharpe']:+7.2f} {hold['t']:+6.2f} {100 * hold['mdd']:6.1f}%  benchmark")
+
+    passed_raw = sum(1 for _, s in rows if s.get("t", 0) >= DEV_BAR_T)
+    passed_corr = sum(1 for _, s in rows if s.get("t", 0) >= bar)
+    print(f"\n{k} candidates tested.")
+    print(f"  Raw bar (t >= {DEV_BAR_T}): {passed_raw} pass. Expected by chance alone with "
+          f"{k} tries: about {k * ALPHA / 2:.1f}.")
+    print(f"  Bonferroni bar (t >= {bar:.2f}): {passed_corr} survive.")
+    print("\nSurviving here is permission to pre-register ONE idea and spend ONE")
+    print("validation bed on it - not a strategy, and not a result. Two beds remain.")
+
+
+async def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--bed", default="development", choices=list(tb.BEDS))
+    ap.add_argument("--start", default="2021-01-01")
+    ap.add_argument("--end", default="2026-12-15")
+    args = ap.parse_args()
+    start = dt.datetime.fromisoformat(args.start).replace(tzinfo=dt.timezone.utc)
+    end = dt.datetime.fromisoformat(args.end).replace(tzinfo=dt.timezone.utc)
+
+    print(f"SCREEN - {len(CANDIDATES)} candidates, {args.bed} bed, {args.start} to {args.end}")
+    print("one cost model: vol target 20%, max 3x, fee 0.05%/side, funding charged\n")
+    report(await run_bed(tb.BEDS[args.bed], start, end))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
