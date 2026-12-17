@@ -25,14 +25,25 @@ DAYS_PER_YEAR = 365
 
 DEVELOPMENT = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"]
 VALIDATION  = ["XLMUSDT", "VETUSDT", "FILUSDT", "UNIUSDT", "NEARUSDT"]   # Bed D
+# Docs/15 secondary, reported only: the ten coins Docs/06 and Docs/07 consumed
+# testing exits and target multiples on the gate strategies, never a trend signal.
+WIDER = ["ADAUSDT", "DOGEUSDT", "LINKUSDT", "LTCUSDT", "AVAXUSDT",
+         "AAVEUSDT", "ALGOUSDT", "ATOMUSDT", "DOTUSDT", "ETCUSDT"]
+BEDS = {"development": DEVELOPMENT, "validation": VALIDATION, "wider": WIDER}
 
 
-async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookback: int):
+async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookback: int,
+                        lag: int = 0):
     """Per-day net and gross returns of the vol-targeted trend position.
 
     Day t's signal and size are computed from closes up to and including t;
     they earn day t+1's return. Fees are charged on the change in position,
     funding on every settlement inside the day the position is held.
+
+    `lag` delays execution by that many extra days (signal from day t traded at
+    the close of day t+lag). It is a harness audit, not a strategy parameter: a
+    real effect should decay gradually under a lag, while a lookahead bug
+    collapses to nothing.
     """
     warm = max(lookback, VOL_WINDOW) + 5
     s_ms = int((start - dt.timedelta(days=warm)).timestamp() * 1000)
@@ -41,13 +52,18 @@ async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookb
     f_times, f_rates = await bt.fetch_funding_history(symbol, s_ms, e_ms)
     if len(candles) < warm + 30:
         return []
+    return build_series(candles, times, f_times, f_rates,
+                        int(start.timestamp() * 1000), lookback, lag)
 
+
+def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0):
+    """The whole computation, with no I/O, so tests/test_trend_backtest.py can
+    check it against hand-computed numbers on synthetic candles."""
     closes = [c["close"] for c in candles]
     rets = [None] + [closes[i] / closes[i - 1] - 1 for i in range(1, len(closes))]
-    begin_ms = int(start.timestamp() * 1000)
 
     out, prev_pos = [], 0.0
-    for i in range(len(candles) - 2):
+    for i in range(len(candles) - 2 - lag):
         if i < lookback or i < VOL_WINDOW:
             continue
         window = [r for r in rets[i - VOL_WINDOW + 1:i + 1] if r is not None]
@@ -63,18 +79,19 @@ async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookb
             prev_pos = pos
             continue
 
-        gross = pos * rets[i + 1]
+        j = i + lag
+        gross = pos * rets[j + 1]
         fee = abs(pos - prev_pos) * TAKER_FEE_PCT / 100.0
-        # Day i+1's return runs from the close of day i (= times[i+1]) to the
-        # close of day i+1 (= times[i+2]); funding settled inside that window is
+        # The return earned runs from the close of day j (= times[j+1]) to the
+        # close of day j+1 (= times[j+2]); funding settled inside that window is
         # what the position actually pays.
-        lo = bisect.bisect_right(f_times, times[i + 1])
-        hi = bisect.bisect_right(f_times, times[i + 2])
+        lo = bisect.bisect_right(f_times, times[j + 1])
+        hi = bisect.bisect_right(f_times, times[j + 2])
         funding = pos * sum(f_rates[lo:hi]) / 100.0      # longs pay positive funding
-        out.append({"t": times[i + 1], "date": candles[i + 1]["open_time"][:10],
+        out.append({"t": times[j + 1], "date": candles[j + 1]["open_time"][:10],
                     "gross": gross, "net": gross - fee - funding,
                     "fee": fee, "funding": funding, "pos": pos,
-                    "bh": rets[i + 1]})
+                    "bh": rets[j + 1]})
         prev_pos = pos
     return out
 
@@ -128,12 +145,15 @@ def show(label: str, s: dict) -> None:
 
 
 async def run(symbols: list, start: dt.datetime, end: dt.datetime, lookback: int,
-              label: str, eras: bool = True):
+              label: str, eras: bool = True, lag: int = 0):
     per = {}
     for sym in symbols:
-        rows = await symbol_series(sym, start, end, lookback)
+        rows = await symbol_series(sym, start, end, lookback, lag)
         per[sym] = rows
         print(f"  {sym:9s} {len(rows):5d} position-days")
+    for sym, rows in per.items():
+        if rows:
+            show(f"  {sym} net", stats(rows, "net"))
     daily = portfolio(per)
     if not daily:
         print("no data")
@@ -160,27 +180,30 @@ async def run(symbols: list, start: dt.datetime, end: dt.datetime, lookback: int
 
 async def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--bed", default="development", choices=["development", "validation"])
+    ap.add_argument("--bed", default="development", choices=list(BEDS))
     ap.add_argument("--start", default="2021-01-01")
     ap.add_argument("--end", default="2026-12-15")
     ap.add_argument("--lookback", type=int, default=LOOKBACK)
+    ap.add_argument("--lag", type=int, default=0,
+                    help="Harness audit, not a strategy knob: delay execution by N days.")
     ap.add_argument("--robustness", action="store_true",
-                    help="Also print 30/60/180-day lookbacks. Docs/14: reported only, "
+                    help="Also print the other lookbacks in the 30/60/90/180 grid. Docs/14: reported only, "
                          "cannot rescue a failed verdict.")
     args = ap.parse_args()
 
     start = dt.datetime.fromisoformat(args.start).replace(tzinfo=dt.timezone.utc)
     end = dt.datetime.fromisoformat(args.end).replace(tzinfo=dt.timezone.utc)
-    symbols = DEVELOPMENT if args.bed == "development" else VALIDATION
+    symbols = BEDS[args.bed]
 
-    print(f"FAMILY D - trend following, {args.bed} bed, {args.start} to {args.end}")
+    print(f"TREND FOLLOWING (Docs/14 90d, Docs/15 30d) - {args.bed} bed, {args.start} to {args.end}")
     print(f"signal {args.lookback}d sign | vol target {100 * VOL_TARGET:.0f}% | "
-          f"max {MAX_LEVERAGE}x | fee {TAKER_FEE_PCT}%/side | funding charged\n")
-    net, bh = await run(symbols, start, end, args.lookback, args.bed.upper())
+          f"max {MAX_LEVERAGE}x | fee {TAKER_FEE_PCT}%/side | funding charged"
+          + (f" | EXECUTION LAGGED {args.lag}d" if args.lag else "") + "\n")
+    net, bh = await run(symbols, start, end, args.lookback, args.bed.upper(), lag=args.lag)
 
     if args.robustness:
         print("\n--- robustness (reported only, Docs/14) ---")
-        for lb in (30, 60, 180):
+        for lb in (30, 60, 90, 180):
             if lb == args.lookback:
                 continue
             per = {s: await symbol_series(s, start, end, lb) for s in symbols}

@@ -118,3 +118,118 @@ All five must hold. Four out of five is a failure.
   to size the strategy without Binance's $100 minimum notional distorting it.
 - **If it fails**, the screen is over. Seven hypotheses, seven failures, three beds spent of
   three allotted, and nothing further is to be tested with this toolkit.
+
+---
+
+# RESULT — 2026-12-18. **VERDICT: PASSED.**
+
+**Bed D, spent as declared.** XLM, VET, FIL, UNI, NEAR, 2021-01-01 → 2026-12-15, 2,173
+position-days each, 30-day signal, fees and funding charged.
+
+| series | ann. return | vol | Sharpe | t | total | max DD |
+|---|---|---|---|---|---|---|
+| **Net** | **+14.7%** | 16.1% | **+0.92** | **+2.24** | +122.5% | −25.0% |
+| Gross | +16.5% | 16.1% | +1.02 | +2.50 | +147.1% | −23.7% |
+| Equal-weight long, rebalanced | +39.0% | 87.7% | +0.45 | +1.09 | +1.5% | −88.5% |
+
+Costs: fees 0.8%/yr, funding 0.9%/yr. The signal turns over about once a month, so cost takes
+0.10 off the Sharpe rather than the whole result.
+
+| bar | required | measured | |
+|---|---|---|---|
+| 1 Out-of-sample magnitude | Sharpe >= +0.545 | +0.92 | **pass** |
+| 2 Statistical | t >= 2.0 | +2.24 | **pass** |
+| 3 Not repackaged beta | > long portfolio | +0.92 vs +0.45 | **pass** |
+| 4 Powered | >= 1,500 days, 4 of 5 symbols >= 1,000 | 2,173 days, 5 of 5 | **pass** |
+| 5 Gradient | Sharpe(30) > Sharpe(90) | +0.92 vs +0.23 | **pass** |
+
+**All five. This is the first hypothesis in this project to clear its bar.**
+
+## The gradient, which is the part that was not expected
+
+| lookback | Bed D Sharpe | development bed (Docs/14) |
+|---|---|---|
+| **30 days** | **+0.92** | +1.09 |
+| 60 days | +0.50 | +0.79 |
+| 90 days | +0.23 | **−0.04** |
+| 180 days | +0.08 | +0.30 |
+
+Bed D is **monotonic**. The reason this document exists is that the development grid was not —
+its 90-day row was the worst and its 180-day row recovered, which is what noise looks like. On
+instruments the signal had never touched, the ordering is clean: shorter horizon, higher
+Sharpe, every step. The development bed's 90-day hole now looks like the outlier, and Docs/14's
+pre-registered failure looks like bad luck in the choice of lookback rather than evidence
+against the family.
+
+That is the single strongest thing in this result, and it was a declared condition rather than
+an observation made afterwards.
+
+## Per symbol, and the one that does not work
+
+| symbol | ann. | Sharpe | t |
+|---|---|---|---|
+| NEAR | +22.1% | +0.99 | +2.41 |
+| VET | +18.5% | +0.83 | +2.02 |
+| FIL | +17.9% | +0.74 | +1.82 |
+| UNI | +15.9% | +0.66 | +1.62 |
+| **XLM** | **−0.7%** | **−0.03** | −0.07 |
+
+Four of five, with no single symbol carrying the portfolio. XLM is flat and stays in: Docs/15
+declared that no symbol would be dropped after the run.
+
+## Harness audit — done because it passed, not despite it
+
+Episode 1 of the case study was a backtest that was 96% wrong from reading candle values that
+did not exist yet. So before this result was written down:
+
+- **Execution lag.** Delaying every trade by a full day gives Sharpe **+0.98**; by two days,
+  **+0.94**. A lookahead artefact collapses under a lag. This one does not move, which also
+  means the result does not depend on being filled at the exact daily close.
+- **Six tests** in `tests/test_trend_backtest.py` check the computation against hand-computed
+  numbers: the position depends only on past closes, it earns exactly the next day's return,
+  fees are charged only on a change in position, a long pays positive funding and a short
+  receives it, the lag shifts which return is earned, and warm-up days are sized but not
+  recorded.
+- **The lookahead test was verified to fail** on a deliberately broken harness that lets the
+  signal read `closes[i+1]`. Three of the six fail on that version. A test that passes either
+  way proves nothing.
+- Full suite: **352 passed**.
+
+## Secondary set — reported, and weaker
+
+The ten coins from Docs/06 and Docs/07 (ADA, DOGE, LINK, LTC, AVAX, AAVE, ALGO, ATOM, DOT,
+ETC), which were consumed testing exits and targets rather than trend signals:
+
+net Sharpe **+0.54**, t **+1.33**, 8 of 10 symbols positive, LINK (−0.12) and LTC (−0.38)
+negative. Directionally consistent, **not significant on its own**. It corroborates; it does
+not confirm.
+
+## What this result is NOT
+
+1. **The recent era is not significant.** 2021-23: Sharpe +1.90, t +2.68. 2023-26: Sharpe
+   +0.44, t **+0.88**. The full-window verdict is the pre-registered one and it stands, but the
+   same decay shape that killed the continuation gate is visible here, and over the last three
+   years alone this is not distinguishable from zero.
+2. **It is the seventh hypothesis.** About a 30% chance that one of seven passes by luck, plus
+   three extra comparisons from the lookback grid it was chosen out of. A pass at these odds is
+   roughly what pure chance would eventually hand over.
+3. **Bed D was chosen for having full history to December 2026**, which is a selection on
+   survival. A long/short signal is less exposed to that than a long-only one, but it is not
+   immune.
+4. **It cannot be traded on this account.** Median position size is 0.223x equity per symbol,
+   equal-weighted across five, so each leg is `equity x 0.223 / 5`. Binance's $100 minimum
+   notional therefore needs about **$2,241** before all five legs can be placed. On $200 each
+   leg would be **$8.92**. This is Docs/13's finding again, and it is not an argument for
+   funding an account.
+
+## Consequence — what happens now, per Docs/09 and Docs/15
+
+**It does not go live. No money.** The rule fixed before the run:
+
+- **Three months of paper minimum**, scored against the figure recorded here: net Sharpe +0.92,
+  annualised +14.7% at 16% volatility, worst drawdown −25%. A forward record that falls outside
+  that band kills it, exactly as the current system's scorecard works.
+- **And** an account that can size it without the $100 minimum distorting it. Both, or neither.
+
+Beds E and F remain unspent, and no further hypothesis is to be tested with this toolkit — a
+pass does not reopen the screen.
