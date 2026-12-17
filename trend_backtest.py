@@ -57,7 +57,7 @@ async def symbol_series(symbol: str, start: dt.datetime, end: dt.datetime, lookb
 
 
 def position_for(closes, lookback: int = LOOKBACK, signal=None, prev: float = 0.0,
-                 ctx=None):
+                 ctx=None, scale: bool = True):
     """The target position from closes ending at the signal day, or None if the
     history is too short or volatility is zero.
 
@@ -74,6 +74,10 @@ def position_for(closes, lookback: int = LOOKBACK, signal=None, prev: float = 0.
     day, so a signal cannot reach past it. Volatility targeting and the cost
     model stay identical across every candidate, which is the only way their
     numbers are comparable.
+
+    `scale=False` turns volatility targeting off and takes the direction at full
+    size. It exists for one purpose: a control that shows how much of a result
+    is the signal and how much is the sizing.
     """
     if len(closes) < max(lookback, VOL_WINDOW) + 1:
         return None
@@ -87,11 +91,13 @@ def position_for(closes, lookback: int = LOOKBACK, signal=None, prev: float = 0.
         direction = signal(ctx if ctx is not None else {"closes": closes}, prev)
         if direction is None:
             return None
+    if not scale:
+        return direction
     return direction * min(MAX_LEVERAGE, VOL_TARGET / vol)
 
 
 def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0, signal=None,
-                 extra=None):
+                 extra=None, scale=True):
     """The whole computation, with no I/O, so tests/test_trend_backtest.py can
     check it against hand-computed numbers on synthetic candles.
 
@@ -106,7 +112,7 @@ def build_series(candles, times, f_times, f_rates, begin_ms, lookback, lag=0, si
         ctx = {"closes": closes[:i + 1]}
         for key, values in (extra or {}).items():
             ctx[key] = values[:i + 1]
-        pos = position_for(ctx["closes"], lookback, signal, prev_pos, ctx)
+        pos = position_for(ctx["closes"], lookback, signal, prev_pos, ctx, scale)
         if pos is None:
             continue
 

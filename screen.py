@@ -206,8 +206,149 @@ FLOW_CANDIDATES = {
     "weekend":          weekend(),
 }
 
+
+
+# --------------------------------------------------------------------------
+# Docs/19: ten candidates chosen to explain the result rather than add variants.
+# Four are CONTROLS - they are expected to do well, and a control doing as well
+# as the strategy is bad news for the strategy, which is the point of running
+# them. A candidate may carry scale=False to turn volatility targeting off.
+# --------------------------------------------------------------------------
+def always_long():
+    """Control. No signal at all, just the bed held long and vol-targeted. If
+    this matches the 30-day signal, the signal is decoration on the sizing."""
+    def fn(ctx, prev):
+        return 1.0
+    return 2, fn
+
+
+def trend_long_flat(n=30):
+    """The 30-day signal with the short side removed: long or flat, never
+    short. Separates 'trend works' from 'being short in a bear market works'."""
+    def fn(ctx, prev):
+        c = ctx["closes"]
+        return 1.0 if c[-1] > c[-1 - n] else 0.0
+    return n + 1, fn
+
+
+def trend_weekly(n=30):
+    """The 30-day signal rebalanced on Mondays only. If daily rebalancing is
+    not paying for its turnover, this should match or beat it."""
+    def fn(ctx, prev):
+        c = ctx["closes"]
+        if ctx["dow"][-1] != 0 and prev:
+            return 1.0 if prev > 0 else -1.0
+        return 1.0 if c[-1] > c[-1 - n] else -1.0
+    return n + 1, fn
+
+
+def zscore_reversion(n=20, k=2.0):
+    """Fade a move more than k standard deviations from its own n-day mean.
+    Docs/12 killed an ATR-triggered version; this is the normalised one."""
+    def fn(ctx, prev):
+        c = ctx["closes"][-n:]
+        mean = sum(c) / len(c)
+        sd = st.pstdev(c)
+        if sd <= 0:
+            return 0.0
+        z = (c[-1] - mean) / sd
+        if z > k:
+            return -1.0
+        if z < -k:
+            return 1.0
+        return 0.0
+    return n + 1, fn
+
+
+def relative_value(n=20):
+    """Long what has lagged the bed's own index over n days. Cross-sectional
+    momentum (Docs/11) is this with the sign flipped, and it failed."""
+    def fn(ctx, prev):
+        c, idx = ctx["closes"], ctx["index"]
+        if idx[-1] is None or idx[-1 - n] is None or idx[-1 - n] == 0:
+            return None
+        mine = c[-1] / c[-1 - n] - 1
+        theirs = idx[-1] / idx[-1 - n] - 1
+        return 1.0 if mine < theirs else -1.0
+    return n + 1, fn
+
+
+def dual_momentum(n=30):
+    """Long only when a coin is above its own n-day price AND beating the bed.
+    Absolute and relative strength together, the classic combination."""
+    def fn(ctx, prev):
+        c, idx = ctx["closes"], ctx["index"]
+        if idx[-1] is None or idx[-1 - n] is None or idx[-1 - n] == 0:
+            return None
+        up = c[-1] > c[-1 - n]
+        beating = (c[-1] / c[-1 - n]) > (idx[-1] / idx[-1 - n])
+        if up and beating:
+            return 1.0
+        if not up and not beating:
+            return -1.0
+        return 0.0
+    return n + 1, fn
+
+
+def index_trend(n=30):
+    """Every coin takes its direction from the BED's trend, not its own. If
+    this matches the per-coin signal, there is one market, not five."""
+    def fn(ctx, prev):
+        idx = ctx["index"]
+        if idx[-1] is None or idx[-1 - n] is None:
+            return None
+        return 1.0 if idx[-1] > idx[-1 - n] else -1.0
+    return n + 1, fn
+
+
+def trend_funding_filter(n=30):
+    """The 30-day signal, flat whenever funding is paying against the position.
+    Docs/10 and Docs/17 both found funding says nothing; this asks whether it
+    is at least useful as a veto."""
+    def fn(ctx, prev):
+        c = ctx["closes"]
+        rates = [x for x in ctx["funding"][-7:] if x is not None]
+        if len(rates) < 7:
+            return None
+        direction = 1.0 if c[-1] > c[-1 - n] else -1.0
+        mean = sum(rates) / len(rates)
+        if direction > 0 and mean > 0:        # long while longs pay
+            return 0.0
+        if direction < 0 and mean < 0:        # short while shorts pay
+            return 0.0
+        return direction
+    return n + 1, fn
+
+
+def turn_of_month():
+    """Long the last two and first three days of a month, flat otherwise.
+    Fixed, not fitted: the dates are the rule, whatever the data says."""
+    def fn(ctx, prev):
+        day, days_in = ctx["dom"][-1], ctx["dim"][-1]
+        return 1.0 if (day <= 3 or day > days_in - 2) else 0.0
+    return 2, fn
+
+
+CONTROL_CANDIDATES = {
+    "CONTROL long only":   always_long(),
+    "CONTROL trend raw":   (31, tsmom(30)[1]),      # scale=False, set in NO_SCALE
+    "trend long or flat":  trend_long_flat(),
+    "trend weekly":        trend_weekly(),
+    "zscore reversion":    zscore_reversion(),
+    "relative value":      relative_value(),
+    "dual momentum":       dual_momentum(),
+    "index trend":         index_trend(),
+    "trend funding veto":  trend_funding_filter(),
+    "turn of month":       turn_of_month(),
+}
+
+# Candidates run without volatility targeting (Docs/19's sizing control).
+NO_SCALE = {"CONTROL trend raw"}
+
+
 BENCHES = {"trend": CANDIDATES, "flow": FLOW_CANDIDATES,
-           "all": {**CANDIDATES, **FLOW_CANDIDATES}}
+           "controls": CONTROL_CANDIDATES,
+           "all": {**CANDIDATES, **FLOW_CANDIDATES, **CONTROL_CANDIDATES}}
 
 
 def bonferroni_t(k: int, alpha: float = ALPHA) -> float:
@@ -277,6 +418,35 @@ def _funding_by_day(times, f_times, f_rates):
     return out
 
 
+def _index(cache):
+    """An equal-weight index of the bed: the mean daily return across whichever
+    symbols have one, compounded. Aligned back to each symbol's own candles."""
+    rets = {}
+    for d in cache.values():
+        cs = d["candles"]
+        for i in range(1, len(cs)):
+            day = cs[i]["open_time"][:10]
+            rets.setdefault(day, []).append(cs[i]["close"] / cs[i - 1]["close"] - 1)
+    level, series = 1.0, {}
+    for day in sorted(rets):
+        level *= 1 + sum(rets[day]) / len(rets[day])
+        series[day] = level
+    for d in cache.values():
+        d["index"] = [series.get(c["open_time"][:10]) for c in d["candles"]]
+
+
+def _calendar(cache):
+    """Day of month and days in that month, for the fixed calendar rules."""
+    import calendar as cal
+    for d in cache.values():
+        dom, dim = [], []
+        for c in d["candles"]:
+            y, m, day = (int(x) for x in c["open_time"][:10].split("-"))
+            dom.append(day)
+            dim.append(cal.monthrange(y, m)[1])
+        d["dom"], d["dim"] = dom, dim
+
+
 def _breadth(cache, lookback=30):
     """Share of the bed above its own close `lookback` days ago, per date, then
     aligned back to each symbol's own candle index."""
@@ -311,6 +481,8 @@ async def run_bed(symbols, start, end, candidates):
                       "funding": _funding_by_day(times, f_times, f_rates)}
         print(f"  {sym:9s} {len(candles):5d} daily candles")
     _breadth(cache)
+    _index(cache)
+    _calendar(cache)
 
     begin_ms = int(start.timestamp() * 1000)
     results = {}
@@ -321,7 +493,9 @@ async def run_bed(symbols, start, end, candidates):
                 d["candles"], d["times"], d["f_times"], d["f_rates"], begin_ms,
                 warmup, 0, fn,
                 extra={"taker": d["taker"], "funding": d["funding"],
-                       "breadth": d["breadth"], "volume": d["volume"], "dow": d["dow"]})
+                       "breadth": d["breadth"], "volume": d["volume"], "dow": d["dow"],
+                       "index": d["index"], "dom": d["dom"], "dim": d["dim"]},
+                scale=name not in NO_SCALE)
         daily = tb.portfolio(per)
         results[name] = tb.stats(daily, "net") if daily else {"n": 0}
         if daily and "buy and hold" not in results:

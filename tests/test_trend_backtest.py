@@ -141,3 +141,16 @@ def test_extra_channels_are_sliced_to_the_signal_day():
     for n_closes, last_marker, n_marker in seen:
         assert n_marker == n_closes, "extra must be sliced like closes"
         assert last_marker == n_closes - 1, "a signal saw a value from the future"
+
+
+def test_scale_false_takes_the_direction_at_full_size():
+    """The control used by Docs/19: no volatility targeting, so a result can be
+    split into what the signal did and what the sizing did."""
+    closes = _wiggle(90)
+    scaled = tb.build_series(*_candles(closes), [], [], START_MS, 30)
+    raw = tb.build_series(*_candles(closes), [], [], START_MS, 30, scale=False)
+    assert all(abs(r["pos"]) == 1.0 for r in raw)
+    assert any(abs(r["pos"]) != 1.0 for r in scaled)
+    # Same signs throughout: only the size differs.
+    assert [1 if r["pos"] > 0 else -1 for r in raw] == \
+           [1 if r["pos"] > 0 else -1 for r in scaled]
