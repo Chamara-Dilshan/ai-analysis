@@ -98,3 +98,82 @@ binds. My guess is roughly a **1 in 3** chance that headroom survives its own co
 
 A rule that only rediscovers the fee drag this project documented in Docs/13 is not a new
 finding, and will be reported as a failure.
+
+---
+
+# RESULT — 2026-12-19. **FAILED at the primary bar. No change to the monitor.**
+
+2024-01-01 → 2026-12-15. Reversal on BTC/ETH/BNB (217 closed trades), continuation on
+BTC/ETH/SOL/BNB/XRP (629), **846 together**. Live exits throughout.
+
+### Verdict at the pre-registered `headroom < 1.0`
+
+| bar | required | measured | |
+|---|---|---|---|
+| 1. Separation | t >= 2.57 | **t = +0.44** | **FAILS** |
+| 2. Kept set positive | > 0 | **−0.019R** | **FAILS** |
+| 3. Control must fail | — | control t −1.54 | headroom beats it |
+| 4. Reproduction | — | **not run** | bars 1 and 2 failed; **no bed spent** |
+
+```
+both gates, 846 trades, unfiltered expectancy -0.037R
+  headroom < 0.5     cut   23 ( 2.7%)  kept -0.031R  skipped -0.263R  t +0.59
+  headroom < 0.75    cut  137 (16.2%)  kept -0.022R  skipped -0.113R  t +0.59
+  headroom < 1.0  *  cut  304 (35.9%)  kept -0.019R  skipped -0.068R  t +0.44
+  CONTROL raw stop   cut  304 (35.9%)  kept -0.100R  skipped +0.075R  t -1.54
+  headroom < 1.5     cut  595 (70.3%)  kept +0.065R  skipped -0.080R  t +1.38
+  headroom < 2.0     cut  745 (88.1%)  kept +0.144R  skipped -0.061R  t +1.51
+```
+
+## My explanation for December was wrong
+
+Docs/20 was written on a story: December's shorts lost because their stops sat inside the
+noise. Across 846 trades that include December, trades with a stop under one 4H ATR earned
+**−0.068R** and the rest earned **−0.053R**. That is **not a difference**. The pattern I built
+the hypothesis on was an anecdote, and it did not generalise.
+
+The prediction was also wrong about *how* it would fail. I expected the separation to appear
+and the control to explain it away. Instead **the separation never appeared**, while the
+control failed in the opposite direction — see below. Being wrong about the mechanism is worth
+more than being wrong about the outcome, because the mechanism was the reason to run it.
+
+## The control produced the one real finding here
+
+**Raw stop distance is a actively bad filter: t = −1.54, the wrong way.** Cutting the 304
+tightest-stop trades leaves **−0.100R** and throws away a **+0.075R** set. The intuitive tweak —
+"stop taking trades with tight stops, they pay double the fee drag" — would have **made the
+system worse**.
+
+Docs/13's fee arithmetic is still correct; its trading implication is not. Tight stops cost
+more in fees *and* hit their 1:2 target more often, and the second effect is the larger one.
+This is recorded so the idea is not rediscovered and acted on later.
+
+## What the replay says about the live system, separately
+
+The three-year numbers are a measurement of the monitor as it runs today:
+
+| gate | trades | expectancy |
+|---|---|---|
+| reversal | 217 | **+0.027R** |
+| continuation | 629 | **−0.059R** |
+| both | 846 | **−0.037R** |
+
+At 2% risk on $200 that is about **−$0.74 a trade**, roughly **280 trades a year**. The live
+paper record (−4.1R over 41 trades) is not bad luck against this backtest — **it is the
+backtest.** Docs/08 found the continuation edge dead after 2023; this is what dead looks like
+when it is measured over three years instead of inferred from a split.
+
+## The fragment this result contains, and why it is left alone
+
+At `headroom < 2.0` the kept set earns **+0.144R** with t +1.51, and on the continuation gate
+alone **+0.200R** with t +1.77. It cuts **88% of all trades**.
+
+Docs/20 declared before the run that only 1.0 was promotable and that a rule skipping most
+setups is not a filter. The grid is non-monotonic on reversal (+1.97, +1.15, +0.79, +0.74,
+−0.27), which is the signature Docs/14 taught this project to distrust. **It is reported and
+not pursued**, exactly as tsmom 14d and `trend long or flat` were.
+
+## Standing
+
+**31 hypotheses tested in this project. 1 has ever passed its own bar.** Beds E and F remain
+unspent. The monitor is unchanged.
