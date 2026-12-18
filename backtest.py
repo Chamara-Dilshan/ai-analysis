@@ -51,6 +51,29 @@ async def _get_retry(path, params, attempts=4):
             await asyncio.sleep(2 ** (n + 1))
 
 
+def atr_pct(candles, price, period=14):
+    """Average true range over `period` completed candles, as a percentage of
+    `price`. Docs/20 uses it as the yardstick a stop has to clear: a stop
+    nearer than one average candle range sits inside the noise of the very
+    timeframe the setup was read on.
+
+    A plain mean of true ranges, not Wilder's smoothing - the question is how
+    big a recent candle is, and a 14-bar mean answers it without carrying
+    months of decayed history into the number.
+
+    Only completed candles may be passed in. The caller slices off the forming
+    candle, because its high and low are still growing at the decision bar.
+    """
+    if len(candles) < period + 1 or not price:
+        return None
+    trs = []
+    for prev, cur in zip(candles[-period - 1:-1], candles[-period:], strict=True):
+        trs.append(max(cur["high"] - cur["low"],
+                       abs(cur["high"] - prev["close"]),
+                       abs(cur["low"] - prev["close"])))
+    return (sum(trs) / len(trs)) / price * 100
+
+
 def forming_candle(c1h, t1h, open_ms, i):
     """The higher-timeframe candle that opened at open_ms, built only from the
     1H bars that have printed by bar i — the still-forming candle exactly as
@@ -412,6 +435,9 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
             gate_hits[g] = gate_hits.get(g, 0) + (1 if ok else 0)
 
         if setup["ready"]:
+            # Docs/20: the volatility yardstick, read on completed 4H candles
+            # only - c4h_slice's last element is the still-forming one.
+            atr4h = atr_pct(c4h_slice[:-1], setup["entry"])
             funding_at_entry = funding_at(f_times, f_rates, t1h[i])
             if funding_filter and funding_at_entry is not None:
                 crowd = funding_at_entry if setup["direction"] == "long" else -funding_at_entry
@@ -490,6 +516,9 @@ async def backtest(symbol: str, months: int, start_date=None, end_date=None,
                 "stop_source": setup.get("stop_source", "candle"),
                 "trend_run_days": round(_trend_run_h / 24, 2),
                 "stop_dist_pct": abs(setup["entry"] - setup["stop"]) / setup["entry"] * 100,
+                # Docs/20: 4H ATR(14) as % of entry, and the stop's headroom
+                # over it. None when there is not yet 15 completed 4H candles.
+                "atr_pct": atr4h,
                 "risk_pct_used": risk_pct_used,
                 # Actual $ at Chamara's $200 capital and the risk % this
                 # specific trade used — for continuation trades that can be

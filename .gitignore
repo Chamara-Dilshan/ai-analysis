@@ -43,3 +43,6 @@ config.toml
 price_alerts.json
 *.tmp
 *.corrupt-*
+
+# Docs/20 replay cache - regenerated from Binance, never a result
+.vol_cache/
